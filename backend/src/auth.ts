@@ -25,13 +25,13 @@ export function parseUsers(raw = process.env.APP_USERS || '') {
 export const supabaseAuthEnabled = () => process.env.AUTH_PROVIDER === 'supabase';
 export const authEnabled = () => supabaseAuthEnabled() || parseUsers().length > 0;
 
-export const pagePaths = ['/', '/orders', '/pi', '/production', '/callout', '/china-warehouse', '/shipments', '/india-receiving', '/delivery', '/fms', '/exceptions', '/approvals', '/audit-report', '/ai-assistant', '/reports', '/activity', '/administration', '/settings', '/guide'];
+export const pagePaths = ['/', '/orders', '/pi', '/production', '/callout', '/china-warehouse', '/shipments', '/india-receiving', '/box-audit', '/delivery', '/fms', '/exceptions', '/approvals', '/audit-report', '/ai-assistant', '/reports', '/activity', '/administration', '/settings', '/guide'];
 const permissionPages: Record<string, string[]> = {
   'users.manage': ['/administration'], 'product.edit': ['/orders', '/pi', '/production'], 'product.create': ['/orders', '/pi'],
   'production.authorize': ['/production'], 'production.start': ['/production'], 'production.complete': ['/production'],
   'callout': ['/callout'], 'delivery.revise': ['/orders', '/pi', '/production'],
-  'movement.China receiving': ['/china-warehouse'], 'movement.Container loading': ['/shipments'], 'movement.India receiving': ['/india-receiving'], 'movement.Customer delivery': ['/delivery'], 'movement.Customer return': ['/delivery'],
-  'draft.review': ['/approvals'], 'loadinglist.approve': ['/shipments'], 'shipment.manage': ['/shipments'], 'exception.raise': ['/exceptions'], 'exception.update': ['/exceptions'], 'exception.resolve': ['/exceptions'], 'exception.reopen': ['/exceptions'],
+  'movement.China receiving': ['/china-warehouse'], 'movement.Container loading': ['/shipments'], 'movement.India receiving': ['/india-receiving', '/box-audit'], 'movement.Customer delivery': ['/delivery'], 'movement.Customer return': ['/delivery'],
+  'draft.review': ['/approvals'], 'loadinglist.approve': ['/shipments'], 'shipment.manage': ['/shipments', '/box-audit'], 'exception.raise': ['/exceptions'], 'exception.update': ['/exceptions'], 'exception.resolve': ['/exceptions'], 'exception.reopen': ['/exceptions'],
   'product.close': ['/orders'], 'product.reopen': ['/orders'], 'leadtimes.edit': ['/settings'], 'ai.use': ['/ai-assistant', '/audit-report']
 };
 export const userCan = (user: SessionUser, permission: string) => can(user.role, permission) && (!user.pages || Boolean(permissionPages[permission]?.some(page => user.pages!.includes(page))));

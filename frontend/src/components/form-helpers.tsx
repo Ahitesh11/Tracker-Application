@@ -16,7 +16,7 @@ export function ActorField() {
 export function EvidenceField() { const { t } = useI18n(); return <Field label={t('Evidence link (optional)')}><input name="evidence" maxLength={500} placeholder={t('Photo, drive or document link')}/></Field>; }
 
 /** Shrinks a photo to at most 1600 px on its long side as a JPEG, so it uploads fast and stays under the size limit. */
-async function shrink(file: File) {
+export async function shrink(file: File) {
   const bitmap = await createImageBitmap(file), scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas'); canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();

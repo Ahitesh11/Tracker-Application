@@ -3,7 +3,7 @@ import { applyMovement, must, readLists, type Draft, type LineStatus, type Loadi
 import { askOpenAI, openaiModel } from './routes/assistant.js';
 
 export interface RawLine { code: string; description: string; pi: string; quantity: number; unit: string }
-const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9一-鿿]+/g, ' ').trim();
+export const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9一-鿿]+/g, ' ').trim();
 const clean = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : typeof value === 'number' ? String(value).slice(0, max) : '');
 
 // ---- reading a spreadsheet table: the header row tells which column is which ----
@@ -57,7 +57,7 @@ export async function aiReadLines(input: { text?: string; images?: string[] }): 
 export { openaiModel };
 
 // ---- matching a line to a product of the product master ----
-const tokens = (value: string) => new Set(norm(value).split(' ').filter(t => t.length > 1));
+export const tokens = (value: string) => new Set(norm(value).split(' ').filter(t => t.length > 1));
 function score(p: Product, raw: RawLine) {
   const name = ` ${norm(`${p.name} ${p.specs}`)} `, code = norm(raw.code), desc = norm(raw.description);
   if (code && (name.includes(` ${code} `) || norm(p.id) === code)) return 100;

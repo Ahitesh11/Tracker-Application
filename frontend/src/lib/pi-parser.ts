@@ -88,13 +88,24 @@ function rowTexts(spots: Spot[], cols: { kind: GridKind; x: number; w: number }[
 }
 /** Sorted y positions, with positions closer than 1.5 points counted as one. */
 const distinct = (values: number[]) => values.sort((a, b) => a - b).reduce<number[]>((list, y) => (list.length && y - list[list.length - 1] < 1.5 ? list : [...list, y]), []);
+/** Where the text inside a box starts and ends (y grows downwards). */
+function textSpan(spots: Spot[], box: Box) {
+  const ys = spots.filter(i => inside(box, i.cx, i.cy)).map(i => i.cy);
+  return { textTop: ys.length ? Math.min(...ys) : Infinity, textBottom: ys.length ? Math.max(...ys) : -Infinity };
+}
 function parseGrid(pages: PiPage[]): PiResult | undefined {
-  type Block = { group: { text: string }; atTop: boolean; atBottom: boolean; top: number; bottom: number };
-  const rows: (PiRow & { block?: Block })[] = [], pageBlocks: Block[][] = []; let cols: { kind: GridKind; x: number; w: number }[] | undefined, vendorCol: { x: number; w: number } | undefined, customer = '';
+  type Block = { group: { text: string }; atTop: boolean; atBottom: boolean; top: number; bottom: number; textTop: number; textBottom: number };
+  /** A numbered package (a kitchen, a wardrobe, a curtain set) is a merged cell in the "No." column; its components are the rows inside it. */
+  type Pkg = { page: number; index: number; label: string };
+  type GridRow = PiRow & { block?: Block; unitless?: boolean; pkg?: Pkg; parts?: string[]; isPackage?: boolean; page?: number };
+  const rows: GridRow[] = [], pageBlocks: Block[][] = []; let cols: { kind: GridKind; x: number; w: number }[] | undefined, vendorCol: { x: number; w: number } | undefined, noCol: { x: number; w: number } | undefined, customer = '';
   for (const [pageIndex, page] of pages.entries()) {
     const rects: Box[] = (page.cells || []).map(c => ({ x: c.x, w: c.w, top: page.height - c.y - c.h, bottom: page.height - c.y }));
     // thin rectangles are the table's border lines
     const lines = rects.filter(r => r.bottom - r.top < 1.2 && r.w > 5).map(r => ({ y: (r.top + r.bottom) / 2, x0: r.x, x1: r.x + r.w }));
+    // some PDFs draw every cell as a rectangle instead of border lines: the top and bottom edge of each cell then act as lines
+    const fromCells = lines.length < 5;
+    if (fromCells) for (const r of rects) if (r.bottom - r.top >= 1.2 && r.w > 5 && r.w < (page.width || Infinity) * 0.95 && r.bottom - r.top < page.height * 0.95) lines.push({ y: r.top, x0: r.x, x1: r.x + r.w }, { y: r.bottom, x0: r.x, x1: r.x + r.w });
     const spots: Spot[] = page.items.filter(i => i.str.trim()).map(i => ({ str: i.str.trim(), x: i.x, w: i.w, cx: i.x + i.w / 2, cy: page.height - i.y - i.h * 0.3 }));
     let bodyTop = 0;
     const head = spots.find(i => /^description$/i.test(i.str));
@@ -109,6 +120,7 @@ function parseGrid(pages: PiPage[]): PiResult | undefined {
           const left = Math.min(...lines.filter(l => l.y < cell.bottom + 1).map(l => l.x0), found[0].x), first = found[0];
           vendorCol = first.x - left > 8 ? { x: left, w: first.x - left } : undefined;
           if (vendorCol) customer ||= textIn(spots, { ...vendorCol, top: cell.top, bottom: cell.bottom });
+          noCol = fromCells ? found.find(c => c.kind === 'no') : undefined;
         }
       }
     }
@@ -117,7 +129,8 @@ function parseGrid(pages: PiPage[]): PiResult | undefined {
     const across = (c: { x: number; w: number }) => distinct(lines.filter(l => l.x0 <= c.x + c.w / 2 && l.x1 >= c.x + c.w / 2 && l.y >= bodyTop).map(l => l.y));
     // a row border is a line that crosses most of the table; it can have gaps where a cell is drawn on top of it
     const left = vendorCol?.x ?? cols[0].x, right = cols[cols.length - 1].x + cols[cols.length - 1].w;
-    const edges = distinct(lines.filter(l => l.y >= bodyTop).map(l => l.y)).filter(y => {
+    // cell-rectangle PDFs: a blank cell has no rectangle, but the description, unit and quantity cells of a row always exist, so their edges are the row borders
+    const edges = fromCells ? distinct([desc, col('unit'), col('qty')].flatMap(c => c ? across(c) : [])) : distinct(lines.filter(l => l.y >= bodyTop).map(l => l.y)).filter(y => {
       let covered = 0, end = -Infinity;
       for (const [a, b] of lines.filter(l => Math.abs(l.y - y) < 1.5).map(l => [Math.max(l.x0, left), Math.min(l.x1, right)]).filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0])) if (b > end) { covered += b - Math.max(a, end); end = b; }
       return covered >= 0.7 * (right - left);
@@ -129,8 +142,10 @@ function parseGrid(pages: PiPage[]): PiResult | undefined {
     const interval = (edgeList: number[], band: Box) => { const above = edgeList.filter(y => y <= band.top + 1.5), below = edgeList.filter(y => y >= band.bottom - 1.5); return { top: above.length ? Math.max(...above) : band.top, bottom: below.length ? Math.min(...below) : band.bottom }; };
     // a merged vendor cell can stay open at the top or bottom of a page, so the table's own ends count as borders
     const vendorEdges = vendorCol ? distinct([tableTop, ...across(vendorCol).filter(y => y > tableTop + 2 && y < tableBottom - 2), tableBottom]) : [], pictureEdges = pictureCol ? across(pictureCol) : [];
-    const blocks: Block[] = vendorEdges.flatMap((y, i) => i < vendorEdges.length - 1 && vendorEdges[i + 1] > tableTop && y < tableBottom ? [{ top: y, bottom: vendorEdges[i + 1], group: { text: textIn(spots, { ...vendorCol!, top: y, bottom: vendorEdges[i + 1] }) }, atTop: y <= tableTop + 2, atBottom: vendorEdges[i + 1] >= tableBottom - 2 }] : []);
+    const blocks: Block[] = vendorEdges.flatMap((y, i) => i < vendorEdges.length - 1 && vendorEdges[i + 1] > tableTop && y < tableBottom ? [{ top: y, bottom: vendorEdges[i + 1], group: { text: textIn(spots, { ...vendorCol!, top: y, bottom: vendorEdges[i + 1] }) }, ...textSpan(spots, { ...vendorCol!, top: y, bottom: vendorEdges[i + 1] }), atTop: y <= tableTop + 2, atBottom: vendorEdges[i + 1] >= tableBottom - 2 }] : []);
     pageBlocks.push(blocks);
+    const noEdges = noCol ? distinct([tableTop, ...across(noCol).filter(y => y > tableTop + 2 && y < tableBottom - 2), tableBottom]) : [];
+    const noBlocks = noEdges.flatMap((y, i) => i < noEdges.length - 1 ? [{ top: y, bottom: noEdges[i + 1], label: textIn(spots, { ...noCol!, top: y, bottom: noEdges[i + 1] }) }] : []);
     const pictures = (page.pictures || []).map(p => ({ ...p, top: page.height - p.y - p.h })), width = page.width || 0;
     const texts = rowTexts(spots, cols, bands, bodyTop);
     for (const [bandIndex, band] of bands.entries()) {
@@ -146,8 +161,12 @@ function parseGrid(pages: PiPage[]): PiResult | undefined {
         quantity: Number.isSafeInteger(total) && total > 0 && total <= 1000000 ? total : 0, remark: remark || undefined,
         picture: image ? { page: pageIndex, box: [image.x / width, image.top / page.height, image.w / width, image.h / page.height] as [number, number, number, number] } : undefined,
         block: blocks.find(b => b.top - 0.5 <= mid && b.bottom + 0.5 >= mid),
+        page: pageIndex, unitless: !cell('unit'), pkg: ((i) => i >= 0 ? { page: pageIndex, index: i, label: noBlocks[i].label } : undefined)(noBlocks.findIndex(b => b.top - 0.5 <= mid && b.bottom + 0.5 >= mid)),
       };
-      if ([row.description, row.code, row.size, row.material].some(text => /^total\b/i.test(text))) continue;
+      // a total row ends the table ("TATOL" is a typo that really occurs); a total word in the size column of a row that has other text is just cleared
+      const isTotal = (text: string) => /^(total|tatol)\b/i.test(text);
+      if ([row.description, row.code, row.material].some(isTotal) || (isTotal(row.size) && !row.description && !row.code && !row.material)) continue;
+      if (isTotal(row.size)) row.size = '';
       if (row.description || row.code || row.size || row.material || row.colour || row.quantity || row.picture) rows.push(row);
     }
   }
@@ -155,12 +174,59 @@ function parseGrid(pages: PiPage[]): PiResult | undefined {
   pageBlocks.forEach((blocks, p) => {
     const previous = pageBlocks[p - 1]?.[pageBlocks[p - 1].length - 1], first = blocks[0];
     if (previous?.atBottom && first?.atTop && !(previous.group.text && first.group.text && previous.group.text !== first.group.text)) { previous.group.text ||= first.group.text; first.group = previous.group; }
+    // two different texts that both touch the page break are the two halves of one name ("Alok-15 ALLU" and "RE"); a name in the middle of its own cell never reaches the edge
+    else if (previous?.atBottom && first?.atTop && previous.group.text && first.group.text && previous.group !== first.group && previous.textBottom >= previous.bottom - 14 && first.textTop <= first.top + 14) { previous.group.text = `${previous.group.text} ${first.group.text}`; first.group = previous.group; }
   });
   if (!rows.length) return undefined;
-  return { rows: rows.map(({ block, ...row }) => ({ ...row, vendor: block?.group.text || '' })), customer: customer.replace(/^(no\.?|序号)\s*/i, '').trim(), pages: pages.length };
+  // A package lists its components as many rows without a unit. That is one product line (a kitchen, a wardrobe, a curtain set), not dozens, so each package becomes one row and its components are kept in the specification.
+  const key = (r: GridRow) => r.pkg ? `${r.pkg.page}:${r.pkg.index}` : '';
+  const counts = new Map<string, { n: number; unitless: number }>();
+  for (const r of rows) if (key(r)) { const c = counts.get(key(r)) || { n: 0, unitless: 0 }; c.n++; if (r.unitless) c.unitless++; counts.set(key(r), c); }
+  const isPackage = (r: GridRow) => { const c = counts.get(key(r)); return Boolean(c && c.n >= 3 && c.unitless * 5 >= c.n * 3); };
+  const members = new Map<string, GridRow[]>();
+  for (const r of rows) if (isPackage(r)) members.set(key(r), [...(members.get(key(r)) || []), r]);
+  const squash = (text: string) => text.replace(/[^a-z0-9一-鿿]+/gi, '').toLowerCase();
+  const packed: GridRow[] = [];
+  for (const r of rows) {
+    // a component row that landed outside its package (the last row of a cell, or the first row after a page break) belongs to the package before it
+    const last = packed[packed.length - 1];
+    if (!isPackage(r) && r.unitless && last?.isPackage && last.pkg && last.parts && ((r.page === last.pkg.page && r.quantity > 0) || (r.page === last.pkg.page + 1 && rows[rows.indexOf(r) - 1]?.page !== r.page))) { last.parts.push(r.description || r.code); continue; }
+    if (!isPackage(r)) { packed.push(r); continue; }
+    const group = members.get(key(r)); if (!group) continue;
+    members.delete(key(r));
+    const withQuantity = group.find(m => !m.unitless && m.quantity > 0), codes = [...new Set(group.map(m => m.code).filter(Boolean))];
+    const label = (r.pkg!.label || '').replace(/^\d+[.、)\s]*/, '').trim();
+    const row: GridRow = { ...r, code: codes.length === 1 ? codes[0] : '', description: label || group.find(m => m.description)?.description || 'Package', size: '', material: '', colour: '', unit: withQuantity?.unit || 'set', quantity: withQuantity?.quantity || 1, remark: undefined, picture: group.find(m => m.picture)?.picture, parts: group.map(m => m.description || m.code).filter(Boolean), isPackage: true };
+    // a package cut by a page break continues at the top of the next page: its name is printed on one of the two pages
+    const previous = packed[packed.length - 1];
+    if (previous?.isPackage && previous.pkg && row.pkg && previous.pkg.page === row.pkg.page - 1 && (!previous.pkg.label || !row.pkg.label || squash(previous.pkg.label) === squash(row.pkg.label))) {
+      previous.description = previous.pkg.label ? previous.description : row.description; previous.pkg = { ...previous.pkg, label: previous.pkg.label || row.pkg.label };
+      previous.parts = [...(previous.parts || []), ...(row.parts || [])]; previous.code ||= row.code;
+    } else packed.push(row);
+  }
+  for (const r of packed) if (r.isPackage) r.remark = `${r.parts!.length} components: ${r.parts!.join(', ')}`.slice(0, 190);
+  // a vendor cell can be drawn in pieces, with the name in only one of them: rows without a name belong to the vendor above
+  let carried = '';
+  return { rows: packed.map(({ block, unitless, pkg, parts, isPackage, page, ...row }) => { const name = block?.group.text || ''; if (name) carried = name; return { ...row, vendor: name || (block ? carried : '') }; }), customer: customer.replace(/^(no\.?|序号)\s*/i, '').replace(/\s*(no\.?|序号)$/i, '').trim(), pages: pages.length };
 }
 
-export function parsePiPages(pages: PiPage[]): PiResult {
+/** Some PDF writers (WPS Office and others) put every letter or syllable in its own text item ("De", "s", "c", "ription"). Items that touch on one line become one item, so words can be recognised again. */
+export function mergeFragments(items: TextItem[]): TextItem[] {
+  const lines: TextItem[][] = [];
+  for (const item of items.filter(i => i.str.trim()).sort((a, b) => b.y - a.y)) {
+    const line = lines.find(l => Math.abs(l[0].y - item.y) < 1.2);
+    if (line) line.push(item); else lines.push([item]);
+  }
+  return lines.flatMap(line => line.sort((a, b) => a.x - b.x).reduce<TextItem[]>((merged, item) => {
+    const last = merged[merged.length - 1], gap = last ? item.x - (last.x + last.w) : Infinity;
+    if (last && gap < 0.8 && gap > -1.5 && !/\s$/.test(last.str)) merged[merged.length - 1] = { str: last.str + item.str, x: last.x, y: last.y, w: item.x + item.w - last.x, h: Math.max(last.h, item.h) };
+    else merged.push(item);
+    return merged;
+  }, []));
+}
+
+export function parsePiPages(input: PiPage[]): PiResult {
+  const pages = input.map(page => ({ ...page, items: mergeFragments(page.items) }));
   if (pages.some(p => p.cells?.length)) { const grid = parseGrid(pages); if (grid) return grid; }
   const rows: PiRow[] = []; let layout: Layout | undefined, customer = '', carriedVendor = '';
   for (const [pageIndex, page] of pages.entries()) {

@@ -1069,3 +1069,42 @@ body { background: radial-gradient(1000px 520px at 100% -10%, #e4f6ec 0%, transp
 
 .show-done { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-2); cursor: pointer; }
 .show-done input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+/* Assistant answers: text, lists and rich tables */
+.chat-message.assistant { max-width: 96%; min-width: 0; }
+.chat-message > * { min-width: 0; }
+.chat-md { display: grid; gap: 10px; }
+.chat-md p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-md h4 { font-size: 14px; font-weight: 800; letter-spacing: -.2px; margin-top: 4px; }
+.chat-md ul, .chat-md ol { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.chat-md code { font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink); }
+.chat-table { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.chat-table-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.chat-table-bar small { margin-right: auto; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.chat-table-bar input { height: 28px; width: 150px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); }
+.chat-table-bar input:focus { outline: 0; border-color: var(--accent); box-shadow: var(--ring); }
+.chat-table-bar button { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; font: 600 12px var(--font); border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); cursor: pointer; }
+.chat-table-bar button:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.chat-table-scroll { overflow: auto; max-height: 440px; }
+.chat-table table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.chat-table th { position: sticky; top: 0; z-index: 1; padding: 0; text-align: left; background: var(--surface-2); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.chat-table th button { display: inline-flex; align-items: center; gap: 6px; width: 100%; padding: 9px 12px; font: 700 11.5px var(--font); letter-spacing: .4px; text-transform: uppercase; color: var(--text-3); background: none; border: 0; cursor: pointer; }
+.chat-table th.num button { justify-content: flex-end; }
+.chat-table th button:hover, .chat-table th[aria-sort] button { color: var(--text); }
+.chat-table th .idle { opacity: .35; }
+.chat-table td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; min-width: 70px; }
+.chat-table td.num, .chat-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.chat-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.chat-table tbody tr:hover td { background: var(--accent-soft); }
+.chat-table tbody tr:last-child td { border-bottom: 0; }
+.chat-table td.empty { padding: 22px; text-align: center; color: var(--text-3); }
+.chat-table-scroll .chat-table td:first-child { font-weight: 600; }
+.chat-table th:first-child, .chat-table td:first-child { position: sticky; left: 0; background: var(--surface); }
+.chat-table th:first-child { background: var(--surface-2); z-index: 2; }
+.chat-table tbody tr:hover td:first-child { background: var(--accent-soft); }
+.chat-table-backdrop { position: fixed; inset: 0; z-index: 90; background: rgba(15, 23, 20, .55); }
+.chat-table.expanded { position: fixed; inset: 4vh 4vw; z-index: 91; display: flex; flex-direction: column; box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .5); }
+.chat-table.expanded .chat-table-scroll { max-height: none; flex: 1; }
+.chat-table.expanded table { font-size: 14px; }
+.chat-table tfoot td { position: sticky; bottom: 0; padding: 9px 12px; font-weight: 800; background: var(--surface-2); border-top: 2px solid var(--border-strong); border-bottom: 0; }
+.chat-table tfoot td:first-child { z-index: 2; }

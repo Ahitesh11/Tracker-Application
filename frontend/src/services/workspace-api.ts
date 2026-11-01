@@ -37,3 +37,12 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
   return data as T;
 }
 export const displayDate = (value: string) => !value ? '—' : new Intl.DateTimeFormat(dateLocale(), getLang() === 'zh' ? { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' } : { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }).format(new Date(value.length === 10 ? `${value}T12:00:00+05:30` : value));
+export type BoxStatus = 'MATCH' | 'MISMATCH' | 'UNKNOWN_ID' | 'UNREADABLE';
+export interface BoxCheck { id: string; pi: string; boxNo: string; photo: string; containerRead: string; materialSeen: string; quantitySeen: number | null; expectedMaterial: string; lineIndex: number | null; status: BoxStatus; remarks: string; model: string; at: string; checkedBy?: string }
+export interface BoxAuditSummary {
+  totalBoxes: number; counts: Record<BoxStatus, number>; ordered: number; received: number; pending: number;
+  items: { name: string; ordered: number; listed: number; received: number; pending: number }[];
+  duplicates: { boxNo: string; containerId: string; material: string }[];
+  unexpected: { boxNo: string; containerRead: string; materialSeen: string; status: BoxStatus }[];
+}
+export interface BoxAuditData { pi: string; lists: { containerId: string; lines: number }[]; checks: BoxCheck[]; summary: BoxAuditSummary }

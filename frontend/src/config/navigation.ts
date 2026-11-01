@@ -1,4 +1,4 @@
-﻿import { LayoutDashboard, ClipboardList, FileText, Factory, PhoneCall, Warehouse, Ship, PackageCheck, Truck, Workflow, ShieldAlert, Sparkles, ChartNoAxesCombined, ListChecks, History, Settings2, BookOpen, ScanSearch, ShieldCheck } from 'lucide-react';
+﻿import { LayoutDashboard, ClipboardList, FileText, Factory, PhoneCall, Warehouse, Ship, PackageCheck, Truck, Workflow, ShieldAlert, Sparkles, ChartNoAxesCombined, ListChecks, History, Settings2, BookOpen, ScanSearch, ShieldCheck, Boxes } from 'lucide-react';
 export const navigation = [
   {path:'/',label:'Overview',icon:LayoutDashboard,description:'Your China-to-India operation, in one place.'},
   {path:'/orders',label:'Products & Orders',icon:ClipboardList,description:'Every product line, from final PI to customer delivery.'},
@@ -8,6 +8,7 @@ export const navigation = [
   {path:'/china-warehouse',label:'China Warehouse',icon:Warehouse,description:'Vendor collection, partial receipts and available stock.'},
   {path:'/shipments',label:'Shipments',icon:Ship,description:'Container allocation and recorded China-to-India movements.'},
   {path:'/india-receiving',label:'India Receiving',icon:PackageCheck,description:'Reconcile loaded goods with actual arrivals.'},
+  {path:'/box-audit',label:'Box Audit',icon:Boxes,description:'Check every received box against the PI and its container lists.'},
   {path:'/delivery',label:'Customer Delivery',icon:Truck,description:'Deliver available stock, record returns and track the remaining balance.'},
   {path:'/fms',label:'Action Centre',icon:Workflow,description:'What needs attention, who owns it and what to do next.'},
   {path:'/exceptions',label:'Exceptions',icon:ShieldAlert,description:'Damage, shortage and delays: owner, deadline, correction and evidence.'},
