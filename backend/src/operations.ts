@@ -18,7 +18,9 @@ export interface Product {
 export interface LeadTime { category: string; subcategory: string; manufacturing: number; transit: number; chinaBuffer: number; consolidation: number; customs: number; delivery: number; safety: number; confirmation?: number }
 export const movements = ['China receiving', 'Container loading', 'India receiving', 'Customer delivery', 'Customer return'] as const;
 export type Movement = typeof movements[number];
-export interface Draft { id: string; productId: string; type: Movement; quantity: number; document: string; carton: string; shipment: string; container: string; notes: string; confidence: string; status: string; createdAt: string; createdBy?: string; evidence?: string; requestId?: string; reviewedBy?: string; reviewedAt?: string; photos?: string[]; audit?: Audit }
+export interface Draft { id: string; productId: string; type: Movement; quantity: number; document: string; carton: string; shipment: string; container: string; notes: string; confidence: string; status: string; createdAt: string; createdBy?: string; evidence?: string; requestId?: string; reviewedBy?: string; reviewedAt?: string; photos?: string[]; audit?: Audit; auditReview?: AuditReview }
+/** The team has looked at an AI audit that found a problem and says what was done about it. */
+export interface AuditReview { by: string; at: string; note: string }
 export interface Audit { status: 'Match' | 'Mismatch' | 'Needs review' | 'Unavailable'; summary: string; findings: string[]; loadedSeen: number | null; receivedSeen: number | null; damageSeen: boolean; expectedQuantity: number; shortfall: number; model: string; at: string }
 export interface Activity { id: string; productId: string; action: string; quantity: number; document: string; notes: string; actor: string; at: string; source: string; carton?: string; shipment?: string; container?: string; evidence?: string; requestId?: string; photos?: string[] }
 export type LineStatus = 'Matched' | 'Unmatched' | 'Ambiguous' | 'Duplicate' | 'Quantity issue';
@@ -107,6 +109,8 @@ export function alerts(s: Store, asOf = today()) {
   return s.products.flatMap(p => {
     const result: { id: string; productId: string; title: string; detail: string; owner: string; severity: string; due: string }[] = [];
     const add = (key: string, title: string, detail: string, severity = 'Warning', due = p.deadline || p.required, owner = p.owner) => result.push({ id: `${p.id}-${key}`, productId: p.id, title, detail, owner, severity, due });
+    // an India receipt whose AI audit found a problem stays on the list until someone has checked it (even after the product is delivered)
+    for (const d of s.drafts) if (d.productId === p.id && d.type === 'India receiving' && d.status === 'Approved' && !d.auditReview && (d.audit?.status === 'Mismatch' || d.audit?.status === 'Needs review')) add(`audit-${d.id}`, d.audit.status === 'Mismatch' ? 'AI audit: received goods do not match' : 'AI audit: photos need a check', `${d.document}: ${d.audit.summary}`, d.audit.status === 'Mismatch' ? 'Critical' : 'Warning', asOf, 'India Controller');
     const pl = plan(p, s, asOf);
     if (pl.stage === 'Delivered' || pl.stage === 'Closed') return result;
     if (p.authorization !== 'Approved for Production' && !p.measurementDate) add('measurement', 'Measurement not finalised', p.nextAction || 'India team must finalise the measurement before production is authorized.');

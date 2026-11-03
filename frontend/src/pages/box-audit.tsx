@@ -47,7 +47,7 @@ function ContainerLists({ pi, saved, onSaved }: { pi: string; saved: BoxAuditDat
     {error && <div className="error-banner" role="alert">{error}</div>}
     {table && <>
       {table.problems.length > 0 && <div className="error-banner" role="alert"><strong>{t('Fix these rows in the file and upload it again:')}</strong><ul>{table.problems.slice(0, 12).map(p => <li key={p}>{p}</li>)}</ul>{table.problems.length > 12 && <small>{t('{n} more', { n: table.problems.length - 12 })}</small>}</div>}
-      {table.lists.length > 0 && <div style={{ overflowX: 'auto' }}><table className="data-table"><thead><tr>{['Container ID', 'Supplier', 'Materials', 'Total quantity'].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
+      {table.lists.length > 0 && <div className="table-wrap"><table className="data-table"><thead><tr>{['Container ID', 'Supplier', 'Materials', 'Total quantity'].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
         <tbody>{table.lists.map(l => <tr key={l.containerId}><td><strong>{l.containerId}</strong></td><td>{l.supplier}</td><td>{l.lines.map(x => `${x.material} × ${x.quantity}`).join('; ')}</td><td>{l.lines.reduce((n, x) => n + x.quantity, 0)}</td></tr>)}</tbody></table></div>}
       <div className="sample-toolbar"><Button onClick={() => void submit()} disabled={busy || table.problems.length > 0 || !table.lists.length}>{busy ? t('Saving…') : t('Save {n} container lists', { n: table.lists.length })}</Button>{saved.length > 0 && <small className="muted">{t('Saving replaces the container lists already saved for this PI.')}</small>}</div>
     </>}
@@ -117,19 +117,19 @@ function Results({ data }: { data: BoxAuditData }) {
       <Stat tone="amber" label="UNREADABLE" value={s.counts.UNREADABLE} note="Check the box by hand"/>
     </div>
     <section className="panel"><SectionHeader title="PI result" description="What of this PI has been received, and what is still pending."/>
-      <div style={{ overflowX: 'auto' }}><table className="data-table"><thead><tr>{['PI item', 'Ordered', 'In container lists', 'Received', 'Pending'].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
+      <div className="table-wrap"><table className="data-table"><thead><tr>{['PI item', 'Ordered', 'In container lists', 'Received', 'Pending'].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
         <tbody>{s.items.map(i => <tr key={i.name}><td>{i.name}</td><td>{i.ordered}</td><td>{i.listed}</td><td>{i.received}</td><td>{i.pending > 0 ? <Badge tone="amber">{String(i.pending)}</Badge> : <Badge tone="green">0</Badge>}</td></tr>)}
           <tr><td><strong>{t('Total')}</strong></td><td><strong>{s.ordered}</strong></td><td/><td><strong>{s.received}</strong></td><td><strong>{s.pending}</strong></td></tr></tbody></table></div>
       {s.duplicates.length > 0 && <p className="muted" style={{ padding: '0 24px 16px' }}>{t('{n} boxes repeat a container line that was already received:', { n: s.duplicates.length })} {s.duplicates.slice(0, 10).map(d => `#${d.boxNo} (${d.containerId})`).join(', ')}</p>}
     </section>
     <section className="panel"><SectionHeader title="Unhatch list" description="Material that is not in this PI at all."/>
       {s.unexpected.length === 0 ? <p className="muted" style={{ padding: '0 24px 24px' }}>{t('No unexpected material found.')}</p> :
-        <div style={{ overflowX: 'auto' }}><table className="data-table"><thead><tr>{['Box No.', 'Container ID', 'Material seen', 'Status'].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
+        <div className="table-wrap"><table className="data-table"><thead><tr>{['Box No.', 'Container ID', 'Material seen', 'Status'].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
           <tbody>{s.unexpected.map(u => <tr key={u.boxNo}><td>{u.boxNo}</td><td>{u.containerRead || '—'}</td><td>{u.materialSeen}</td><td><Badge tone={tone[u.status]}>{u.status}</Badge></td></tr>)}</tbody></table></div>}
     </section>
     <section className="panel"><SectionHeader title="Box results" description="Every box with what was seen and what the container list expects."/>
       <div className="sample-toolbar"><select value={filter} onChange={e => { setFilter(e.target.value); setAll(false); }} aria-label={t('Status filter')}>{['All', ...statuses].map(v => <option key={v} value={v}>{v === 'All' ? t('All') : v}</option>)}</select><span className="sample-count">{t('{n} boxes', { n: rows.length })}</span><Button variant="outline" onClick={download}><Download size={14}/>{t('Download CSV')}</Button></div>
-      <div style={{ overflowX: 'auto' }}><table className="data-table"><thead><tr>{['Box No.', 'Container ID', 'Material seen', 'Expected material', 'Status', 'Remarks', 'Photo'].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
+      <div className="table-wrap"><table className="data-table"><thead><tr>{['Box No.', 'Container ID', 'Material seen', 'Expected material', 'Status', 'Remarks', 'Photo'].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
         <tbody>{visible.map(c => <tr key={c.id}><td>{c.boxNo}</td><td>{c.containerRead || '—'}</td><td>{c.materialSeen || '—'}</td><td>{c.expectedMaterial || '—'}</td><td><Badge tone={tone[c.status]}>{c.status}</Badge></td><td>{c.remarks}</td>
           <td>{shown === c.id ? <PhotoThumb path={c.photo} onRemove={() => setShown(null)}/> : <Button variant="ghost" onClick={() => setShown(c.id)}>{t('View')}</Button>}</td></tr>)}</tbody></table></div>
       {!all && rows.length > firstRows && <div className="sample-toolbar"><Button variant="outline" onClick={() => setAll(true)}>{t('Show all {n} boxes', { n: rows.length })}</Button></div>}

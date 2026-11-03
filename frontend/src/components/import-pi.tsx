@@ -77,7 +77,7 @@ export function ImportPi({ close }: { close: () => void }) {
           <Field label={t('Order reference')}><input name="order" required maxLength={200}/></Field>
           <Field label={t('Customer name')}><input value={customer} onChange={e => setCustomer(e.target.value)} required maxLength={200}/></Field>
         </div>
-        <div style={{ overflowX: 'auto' }}><table className="data-table"><thead><tr>{['#', 'Photo', 'Vendor', 'Product name', 'Dimensions', 'Specifications', 'Qty', 'Unit', 'Required delivery', 'Category', ''].map((h, i) => <th key={i}>{t(h)}</th>)}</tr></thead>
+        <div className="table-wrap"><table className="data-table"><thead><tr>{['#', 'Photo', 'Vendor', 'Product name', 'Dimensions', 'Specifications', 'Qty', 'Unit', 'Required delivery', 'Category', ''].map((h, i) => <th key={i}>{t(h)}</th>)}</tr></thead>
           <tbody>{lines.map((l, i) => <tr key={l.key}>
             <td>{i + 1}</td>
             <td>{l.photo ? <span className="photo-thumb"><img src={l.photo} alt={t('Product photo')}/><button type="button" aria-label={t('Remove photo')} onClick={() => edit(l.key, { photo: '' })}><X size={12}/></button></span> : <span className="muted">—</span>}</td>

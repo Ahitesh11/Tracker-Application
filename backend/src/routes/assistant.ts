@@ -31,7 +31,7 @@ async function workspaceFacts(question = '') {
   const hits = terms.length ? s.products.filter(p => terms.some(w => text(p).includes(w))).map(p => p.id).slice(0, 100) : [];
   const names = (pick: (p: Product) => string) => [...new Set(s.products.map(pick).filter(Boolean))].slice(0, 40);
   const search = { words: terms, matchingProductIds: hits, ...(terms.length && !hits.length ? { note: 'No product, PI, customer, vendor or owner contains these words.', customers: names(p => p.customer), vendors: names(p => p.vendor), owners: names(p => p.owner) } : {}) };
-  return { today: s.today, search, products: s.products.map(p => ({ id: p.id, name: p.name, pi: p.pi, customer: p.customer, vendor: p.vendor, stage: p.planning.stage, risk: p.planning.risk, ordered: p.quantity, calledOut: p.calledOut, china: p.china, loaded: p.loaded, india: p.india, delivered: p.delivered, quarantined: p.quarantined, required: p.required, latestInstruction: p.planning.latestInstruction, latestStart: p.planning.latestStart, owner: p.owner, nextAction: p.nextAction, deadline: p.deadline, closed: p.closed || undefined, unit: p.unit, inChinaWarehouse: Math.max(p.china - p.loaded - p.quarantined, 0), inTransit: Math.max(p.loaded - p.india, 0), inIndia: Math.max(p.india - p.delivered, 0), category: p.category, authorization: p.authorization, production: p.production, shipment: p.shipment || undefined, container: p.container || undefined, hold: p.hold || undefined, completion: p.completionDate || undefined })), alerts: s.alerts.slice(0, 40), openExceptions: s.exceptions.filter(e => e.Status === 'Open'), pendingDrafts: s.drafts.filter(d => d.status === 'Pending').map(d => ({ id: d.id, productId: d.productId, type: d.type, quantity: d.quantity, document: d.document, createdBy: d.createdBy, audit: d.audit?.status })), shipments: s.shipments.map(({ Loading_Lists: _lists, ...shipment }) => shipment), recentActivity: s.activity.slice(0, 40).map(a => ({ at: a.at.slice(0, 10), productId: a.productId, action: a.action, quantity: a.quantity, document: a.document, actor: a.actor, shipment: a.shipment, container: a.container })) };
+  return { today: s.today, search, products: s.products.map(p => ({ id: p.id, name: p.name, pi: p.pi, customer: p.customer, vendor: p.vendor, stage: p.planning.stage, risk: p.planning.risk, ordered: p.quantity, calledOut: p.calledOut, china: p.china, loaded: p.loaded, india: p.india, delivered: p.delivered, quarantined: p.quarantined, required: p.required, latestInstruction: p.planning.latestInstruction, latestStart: p.planning.latestStart, owner: p.owner, nextAction: p.nextAction, deadline: p.deadline, closed: p.closed || undefined, unit: p.unit, inChinaWarehouse: Math.max(p.china - p.loaded - p.quarantined, 0), inTransit: Math.max(p.loaded - p.india, 0), inIndia: Math.max(p.india - p.delivered, 0), category: p.category, authorization: p.authorization, production: p.production, shipment: p.shipment || undefined, container: p.container || undefined, hold: p.hold || undefined, completion: p.completionDate || undefined })), alerts: s.alerts.slice(0, 40), openExceptions: s.exceptions.filter(e => e.Status === 'Open'), shipments: s.shipments.map(({ Loading_Lists: _lists, ...shipment }) => shipment), recentActivity: s.activity.slice(0, 40).map(a => ({ at: a.at.slice(0, 10), productId: a.productId, action: a.action, quantity: a.quantity, document: a.document, actor: a.actor, shipment: a.shipment, container: a.container })) };
 }
 const ollamaUrl = process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434';
 const system = `You are Forma, the assistant of a China-to-India furniture sourcing tracker.
@@ -48,7 +48,7 @@ export async function localAnswer(prompt: string) {
   else if (/warehouse|china stock/.test(q)) products = products.filter(p => p.china > p.loaded);
   else if (/transit|shipment|container/.test(q)) products = products.filter(p => p.loaded > p.india);
   else if (!matched.length && /production|factory|vendor/.test(q)) products = products.filter(p => /pending|await|start|shuru/.test(q) ? p.production !== 'Production Completed' : p.production === 'In Production');
-  const summary = `As of ${s.today}: ${s.products.length} product lines, ${new Set(s.products.map(p => p.pi)).size} PIs, ${s.alerts.filter(a => a.severity === 'Critical').length} critical alerts, ${s.drafts.filter(d => d.status === 'Pending').length} drafts waiting for review.`;
+  const summary = `As of ${s.today}: ${s.products.length} product lines, ${new Set(s.products.map(p => p.pi)).size} PIs, ${s.alerts.filter(a => a.severity === 'Critical').length} critical alerts.`;
   if (/draft|follow.up message|message bana/.test(q) && matched.length === 1) {
     const p = matched[0];
     return `${summary}\n\nFollow-up draft (not sent):\nHello ${p.vendor}, please share the latest update for ${p.name}, ${p.id}, ${p.pi}. We have ${p.quantity} ${p.unit} ordered. Current production status: ${p.production}. Please confirm completion/collection timing and share supporting evidence. Customer required date: ${p.required}.\n\nOwner: ${p.owner}. Next action: ${p.nextAction}.`;
@@ -91,9 +91,9 @@ assistantRouter.post('/chat', async (req, res) => {
   must(configuredModel && configuredModel.includes('/'), 'Set AI_MODEL to a current provider/model ID from the AI Gateway catalog.');
   const agent = new ToolLoopAgent({
     model: gateway(configuredModel), instructions: system + answerIn, stopWhen: isStepCount(3), maxOutputTokens: 1800,
-    tools: { workspace: tool({ description: 'Read current product tracking, planning, alerts and draft approvals. This tool is read-only.', inputSchema: jsonSchema<{ query?: string }>({ type: 'object', properties: { query: { type: 'string' } }, additionalProperties: false }), execute: async ({ query }) => {
+    tools: { workspace: tool({ description: 'Read current product tracking, planning and alerts. This tool is read-only.', inputSchema: jsonSchema<{ query?: string }>({ type: 'object', properties: { query: { type: 'string' } }, additionalProperties: false }), execute: async ({ query }) => {
       const term = (query || '').toLowerCase();
-      return { today: s.today, products: s.products.filter((p: Product) => !term || JSON.stringify(p).toLowerCase().includes(term)), alerts: s.alerts, pendingDrafts: s.drafts.filter(d => d.status === 'Pending') };
+      return { today: s.today, products: s.products.filter((p: Product) => !term || JSON.stringify(p).toLowerCase().includes(term)), alerts: s.alerts };
     } }) },
   });
   const result = await agent.generate({ prompt, abortSignal: AbortSignal.timeout(60000) });
@@ -101,7 +101,7 @@ assistantRouter.post('/chat', async (req, res) => {
 });
 
 // Turns a pasted message or receipt text into movement *proposals*. Nothing is saved: the operator reviews each
-// proposal, creates a draft, and a reviewer still has to approve it before any stock changes.
+// proposal, checks it and records it; the quantity rules still apply.
 assistantRouter.post('/extract', async (req, res) => {
   requirePermission(req, 'ai.use');
   const input = typeof req.body.text === 'string' ? req.body.text.trim() : '';
@@ -119,7 +119,7 @@ assistantRouter.post('/extract', async (req, res) => {
     const confidence = ['High', 'Medium', 'Low'].includes(clean(raw.confidence, 10)) ? clean(raw.confidence, 10) : 'Low';
     return [{ productId, productName: products.find(p => p.id === productId)?.name || '', type, quantity, document: clean(raw.document, 200), shipment: clean(raw.shipment, 100), container: clean(raw.container, 100), notes: clean(raw.notes, 500), confidence }];
   });
-  res.json({ proposals, model: openaiModel(), note: 'Proposals only. Nothing was saved. Create a draft from each correct proposal; a reviewer must still approve it.' });
+  res.json({ proposals, model: openaiModel(), note: 'Proposals only. Nothing was saved. Check each proposal, then press Record movement: it updates the quantities at once.' });
 });
 
 /** Reads the product table from photos or scans of a PI with the OpenAI vision model. Returns rows to review; nothing is saved here. */

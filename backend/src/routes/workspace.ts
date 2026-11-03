@@ -10,6 +10,11 @@ export const workspaceRouter = Router();
 
 /** Optional idempotency key sent by the screens: the same key never creates a second record. */
 const requestKey = (req: Request) => { const value = req.body?.requestId; return typeof value === 'string' && /^[\w-]{8,100}$/.test(value) ? value : undefined; };
+/** A movement is recorded in one step: it is checked against the quantity rules, posted to the product, and kept (with its photos and AI audit) as an approved record. There is no separate approval step. */
+function postMovement(s: Store, draft: Draft) {
+  applyMovement(s, draft, draft.createdBy || 'Operator', 'Operator entry');
+  draft.status = 'Approved'; draft.reviewedBy = draft.createdBy; draft.reviewedAt = draft.createdAt;
+}
 // Every write: replay-safe (same requestId answers with the current data) and protected against stale screens (revision).
 workspaceRouter.use(async (req, res, next) => {
   if (req.method !== 'POST') { next(); return; }
@@ -219,34 +224,60 @@ workspaceRouter.post('/drafts', async (req, res) => {
   if (type === 'Container loading' || type === 'India receiving' || type === 'Customer delivery') must(photos.length >= 1, type === 'Container loading' ? 'Attach at least one photo of the goods loaded in the container.' : type === 'India receiving' ? 'Attach at least one carton photo of the goods received in India.' : 'Attach at least one carton photo of the goods delivered to the customer.');
   if (photos.length) draft.photos = photos;
   must(!duplicate(s, draft), 'This document movement is already in the official log.');
-  must(!s.drafts.some(d => d.status === 'Pending' && d.productId === draft.productId && d.type === draft.type && d.document === draft.document), 'This document movement is already awaiting review.');
+  postMovement(s, draft);
   s.drafts.unshift(draft); await commit(s); res.status(201).json(await snapshot());
+});
+// India receiving for many products at once, with the same document, note and photos. Each product is received for the quantity still on the way to India;
+// a product with nothing on the way, or one the quantity rules refuse, is skipped and listed with the reason.
+workspaceRouter.post('/drafts/bulk', async (req, res) => {
+  requirePermission(req, 'movement.India receiving');
+  const ids = req.body.ids, document = text(req.body.document, 200), photos = Array.isArray(req.body.photos) ? req.body.photos : [];
+  must(Array.isArray(ids) && ids.length >= 1 && ids.length <= 200 && ids.every((i: unknown) => typeof i === 'string'), 'Select between 1 and 200 products.');
+  must(document, 'Document reference is required.');
+  must(photos.length >= 1 && photos.length <= 20 && photos.every((v: unknown) => typeof v === 'string' && evidencePathPattern.test(v)) && new Set(photos).size === photos.length, 'Attach 1 to 20 different photos uploaded through the app.');
+  const s = await getState(), actor = actorOf(req, req.body.actor), key = requestKey(req), shipment = text(req.body.shipment, 100), container = text(req.body.container, 100), notes = text(req.body.notes);
+  const skipped: { id: string; name: string; error: string }[] = []; let created = 0;
+  for (const id of new Set<string>(ids)) {
+    const p = s.products.find(x => x.id === id);
+    if (!p) { skipped.push({ id, name: id, error: 'Product not found.' }); continue; }
+    const quantity = p.loaded - p.india, before = structuredClone(p), activityCount = s.activity.length;
+    const draft: Draft = { id: `DRAFT-${randomUUID().slice(0, 8)}`, productId: p.id, type: 'India receiving', quantity, document, carton: '', shipment: shipment || p.shipment, container: container || p.container, notes, confidence: 'Bulk receiving', status: 'Pending', createdAt: new Date().toISOString(), createdBy: actor, photos, requestId: created === 0 ? key : undefined };
+    try {
+      must(!p.closed, 'This product line is closed. Ask Management to reopen it first.');
+      must(quantity >= 1, 'Nothing is on the way to India: everything loaded is already received.');
+      must(!duplicate(s, draft), 'This document movement is already in the official log.');
+      postMovement(s, draft); s.drafts.unshift(draft); created++;
+    } catch (error) {
+      if (!(error instanceof OperationError || error instanceof HttpError)) throw error;
+      Object.assign(p, before); s.activity.splice(0, s.activity.length - activityCount); skipped.push({ id, name: p.name, error: error.message });
+    }
+  }
+  if (created) await commit(s);
+  res.status(created ? 201 : 200).json({ ...(await snapshot()), bulk: { created, skipped } });
+});
+// The team checked an AI audit that found a problem: who looked, and what was done. It clears the alert; the audit itself stays as it was.
+workspaceRouter.post('/drafts/:id/audit-review', async (req, res) => {
+  requirePermission(req, 'movement.India receiving');
+  const s = await getState(), d = s.drafts.find(d => d.id === req.params.id), actor = actorOf(req, req.body.actor), note = text(req.body.note, 500);
+  must(d && d.type === 'India receiving' && d.audit && (d.audit.status === 'Mismatch' || d.audit.status === 'Needs review'), 'Only an India receipt whose AI audit found a problem can be marked as checked.');
+  must(!d.auditReview, 'This audit was already checked.'); must(actor, 'Your name is required.'); must(note, 'Write what you checked or what was done.');
+  const at = new Date().toISOString();
+  d.auditReview = { by: actor, at, note };
+  s.activity.unshift({ id: randomUUID(), productId: d.productId, action: 'AI audit reviewed', quantity: d.quantity, document: d.document, notes: `${d.audit.status}: ${note}`, actor, at, source: 'Audit Report', requestId: requestKey(req) });
+  await commit(s); res.json(await snapshot());
 });
 // AI audit of an India receiving draft: loading photos from China against the photos taken on arrival. Advice only; the reviewer still decides.
 workspaceRouter.post('/drafts/:id/audit', async (req, res) => {
   requirePermission(req, 'ai.use');
   const s = await getState(), d = s.drafts.find(d => d.id === req.params.id), p = d && s.products.find(p => p.id === d.productId);
-  must(d && p && d.status === 'Pending' && d.type === 'India receiving', 'Only a pending India receiving draft can be audited.');
+  must(d && p && d.status !== 'Rejected' && d.type === 'India receiving', 'Only an India receiving record can be audited.');
   const audit = await auditReceiving(s, d, p);
   // The AI call takes seconds: reload so the save is based on the latest workspace.
   const fresh = await getState(), target = fresh.drafts.find(x => x.id === d.id);
-  must(target && target.status === 'Pending', 'This draft was reviewed while the audit was running.');
+  must(target, 'This record was not found any more.');
   target.audit = audit;
   fresh.activity.unshift({ id: randomUUID(), productId: d.productId, action: 'AI receiving audit', quantity: d.quantity, document: d.document, notes: `${audit.status}. ${audit.summary}`, actor: actorOf(req, req.body.actor) || 'AI audit', at: audit.at, source: 'AI audit' });
   await commit(fresh); res.json(await snapshot());
-});
-workspaceRouter.post('/drafts/:id/review', async (req, res) => {
-  requirePermission(req, 'draft.review');
-  const s = await getState(), d = s.drafts.find(d => d.id === req.params.id);
-  must(d && d.status === 'Pending', 'This draft is missing or already reviewed.');
-  const actor = actorOf(req, req.body.actor), decision = text(req.body.decision);
-  must(actor, 'Enter the reviewer name.');
-  must(decision === 'Approve' || decision === 'Reject', 'Choose Approve or Reject.');
-  must(decision !== 'Approve' || d.audit?.status !== 'Mismatch' || req.body.acknowledgeAudit === true, 'The AI audit found a mismatch. Confirm that you checked the photos, or reject the draft and raise an exception.');
-  if (decision === 'Approve') applyMovement(s, d, actor);
-  d.status = decision === 'Approve' ? 'Approved' : 'Rejected'; d.reviewedBy = actor; d.reviewedAt = new Date().toISOString();
-  if (decision === 'Reject') s.activity.unshift({ id: randomUUID(), productId: d.productId, action: 'Draft rejected', quantity: d.quantity, document: d.document, notes: d.notes, actor, at: d.reviewedAt, source: 'Operator review' });
-  await commit(s); res.json(await snapshot());
 });
 
 

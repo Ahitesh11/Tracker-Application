@@ -47,7 +47,8 @@ test('the nine-stage journey rules', async (t) => {
   const draft = (type, extra = {}) => call('/drafts', { productId: id(), type, quantity: 1, document: `DOC-${type}`, ...extra });
   assert.match((await draft('Customer delivery')).body.error, /carton photo/);
   assert.match((await draft('India receiving')).body.error, /carton photo/);
-  assert.equal((await draft('Customer delivery', { photos: [photo] })).status, 201);
+  assert.equal((await draft('China receiving')).status, 201); assert.equal(p().china, 1); // a movement is posted at once, there is no approval step
+  assert.match((await draft('Customer delivery', { photos: [photo] })).body.error, /exceeds available India stock/); // the quantity rules still apply
 });
 
 test.after(() => server.close());

@@ -56,10 +56,10 @@ function Detail({ product: p, close }: { product: Product; close: () => void }) 
         if (needsPhotos && photos.length === 0) throw new Error(movement === 'Container loading' ? 'Attach at least one photo of the goods loaded in the container.' : movement === 'India receiving' ? 'Attach at least one carton photo of the goods received in India.' : 'Attach at least one carton photo of the goods delivered to the customer.');
         const result = await mutate('/workspace/drafts', { ...values, productId: p.id, type: movement, quantity: Number(values.quantity), photos: needsPhotos ? photos : [], requestId });
         const draft = result?.drafts.find(d => d.requestId === requestId);
-        setSaved(t('Draft created. A reviewer approves it in the Approval Inbox before any quantity changes.'));
+        setSaved(t('Movement recorded. The quantities are updated.'));
         setPhotos([]);
         // India receiving: the AI compares the loading photos with these receiving photos right away.
-        if (movement === 'India receiving' && draft) { setSaved(t('Draft created. The AI is auditing the received goods…')); void request(`/workspace/drafts/${draft.id}/audit`, {}).then(() => refresh()).then(() => setSaved(t('Draft created and audited by AI. A reviewer approves it in the Approval Inbox.'))).catch(() => setSaved(t('Draft created. The AI audit could not run; run it from the Approval Inbox.'))); }
+        if (movement === 'India receiving' && draft) { setSaved(t('Movement recorded. The AI is auditing the received goods…')); void request(`/workspace/drafts/${draft.id}/audit`, {}).then(() => refresh()).then(() => setSaved(t('Movement recorded and audited by AI. See the Audit Report.'))).catch(() => setSaved(t('Movement recorded. The AI audit could not run; run it from the Audit Report.'))); }
       } else {
         if (proofActions.includes(current) && photos.length === 0) throw new Error(current === 'Start production' ? 'Attach at least one photo proving production has started.' : 'Attach at least one photo proving production is complete.');
         await mutate(`/workspace/products/${p.id}/update`, { ...values, action: current, quantity: Number(values.quantity || 0), shortClose: values.shortClose === 'on', photos, requestId });
@@ -103,7 +103,7 @@ function Detail({ product: p, close }: { product: Product; close: () => void }) 
             {proofActions.includes(current) && <PhotoField kind="product" label={current === 'Start production' ? 'Photos proving production has started' : 'Photos proving production is complete'} required paths={photos} setPaths={setPhotos} onBusyChange={setUploading}/>}
             {current !== 'Revise delivery date' && <EvidenceField/>}
           </> : <>
-            <div className="info-banner"><ClipboardCheck size={18}/>{t('This creates a draft. Quantities change only after a reviewer approves it in the inbox.')}</div>
+            <div className="info-banner"><ClipboardCheck size={18}/>{t('Quantities change as soon as you save. Check the quantity and the document first.')}</div>
             <Field label="Movement"><select value={movement} onChange={e => { setMovement(e.target.value); setSaved(''); setPhotos([]); }}>{allowedMovements.map(value => <option key={value} value={value}>{t(value)}</option>)}</select></Field>
             <div className="form-grid"><Field label={`${t('Quantity')} (${unit})`}><input type="number" name="quantity" min="1" max={p.quantity} step="1" required defaultValue="1"/></Field><Field label="Carton reference (optional)"><input name="carton" maxLength={100} placeholder="CTN-…"/></Field></div>
             <Field label="Unique receipt / document reference"><input name="document" maxLength={200} required placeholder={t('e.g. CN-RECEIPT-20261024-01')}/></Field>
@@ -116,7 +116,7 @@ function Detail({ product: p, close }: { product: Product; close: () => void }) 
           <ActorField/>
           <Field label="Evidence / update note"><textarea name="notes" required maxLength={2000} rows={4} placeholder={t('What changed? Include the evidence or document reference.')}/></Field>
           {error && <div className="error-banner" role="alert">{t(error)}</div>}{saved && <div className="success-banner" role="status">{saved}</div>}
-          <Button type="submit" disabled={busy}>{busy ? t('Saving…') : tab === 'Record movement' ? t('Create movement draft') : current === 'Close product line' ? t('Close product line') : t('Save product update')}</Button>
+          <Button type="submit" disabled={busy}>{busy ? t('Saving…') : tab === 'Record movement' ? t('Record movement') : current === 'Close product line' ? t('Close product line') : t('Save product update')}</Button>
         </form>}
         {tab === 'Exceptions' && <>
           {exceptions.length === 0 ? <p className="muted">{t('No exceptions for this product.')}</p> : <div className="exception-list">{exceptions.map(e => <article key={e.Exception_ID}><div><strong>{t(e.Problem_Type)}</strong><Badge tone={e.Status === 'Open' ? (e.Deadline < (data?.today || '') ? 'red' : 'amber') : 'green'}>{e.Status}</Badge></div><p>{e.Description}</p><small>{e.Responsible_Person} · {t('fix by {date}', { date: displayDate(e.Deadline) })}{e.Quarantine === 'yes' ? ` · ${t('{n} quarantined', { n: e.Quantity })}` : ''}{e.Resolution_Notes ? ` · ${e.Resolution_Notes}` : ''}</small></article>)}</div>}

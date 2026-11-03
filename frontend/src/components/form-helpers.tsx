@@ -34,8 +34,8 @@ export function PhotoThumb({ path, onRemove }: { path: string; onRemove?: () => 
 }
 export function PhotoList({ paths }: { paths?: string[] }) { return paths?.length ? <div className="photo-row">{paths.map(path => <PhotoThumb key={path} path={path}/>)}</div> : null; }
 /** Camera / gallery photos uploaded one by one to the private Supabase bucket; `paths` are sent with the draft. */
-export function PhotoField({ kind, paths, setPaths, label, required, onBusyChange }: { onBusyChange?: (busy: boolean) => void; kind: 'loading' | 'receiving' | 'product'; paths: string[]; setPaths: (paths: string[]) => void; label: string; required?: boolean }) {
-  const { t } = useI18n(), [busy, setBusy] = useState(false), [error, setError] = useState(''), max = 8;
+export function PhotoField({ kind, paths, setPaths, label, required, onBusyChange, max = 8 }: { max?: number; onBusyChange?: (busy: boolean) => void; kind: 'loading' | 'receiving' | 'product'; paths: string[]; setPaths: (paths: string[]) => void; label: string; required?: boolean }) {
+  const { t } = useI18n(), [busy, setBusy] = useState(false), [error, setError] = useState('');
   async function pick(files: FileList | null) {
     if (!files?.length) return;
     setBusy(true); onBusyChange?.(true); setError('');
@@ -52,5 +52,5 @@ export function PhotoField({ kind, paths, setPaths, label, required, onBusyChang
     <div className="photo-row">{paths.map(path => <PhotoThumb key={path} path={path} onRemove={() => setPaths(paths.filter(p => p !== path))}/>)}
       {paths.length < max && <label className={'photo-add' + (busy ? ' busy' : '')}><Camera size={18}/><span>{busy ? t('Uploading…') : t('Add photos')}</span><input type="file" accept="image/*" capture="environment" multiple disabled={busy} onChange={e => { void pick(e.target.files); e.target.value = ''; }}/></label>}</div>
     {error && <div className="error-banner" role="alert">{t(error)}</div>}
-    <small className="muted">{t('Up to 8 photos. They are stored privately and shown only to signed-in users.')}</small></div>;
+    <small className="muted">{t('Up to {n} photos. They are stored privately and shown only to signed-in users.', { n: max })}</small></div>;
 }

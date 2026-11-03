@@ -43,3 +43,8 @@ test('cell-rectangle tables: rows with blank cells, a merged vendor cell, and a 
   assert.deepEqual(rows.map(r => [r.description, r.quantity, r.vendor]), [['Chair', 2, 'Ven A'], ['Table', 1, 'Ven A'], ['Sofa', 3, 'Ven A'], ['Kit', 1, 'Ven B']]);
   assert.equal(rows[3].unit, 'set'); assert.match(rows[3].remark, /^4 components: carcase, door, hinge, light$/);
 });
+test('merging fragments keeps the order the PDF wrote the text in', () => {
+  // a row's cells are written one after the other; a later line of an earlier cell must not jump ahead of the next cell
+  const items = [item('A1', 10, 100), item('upper', 100, 110), item('lower', 100, 120), item('pcs', 200, 100), item('B1', 10, 140)];
+  assert.deepEqual(mergeFragments(items).map(i => i.str), ['A1', 'upper', 'lower', 'pcs', 'B1']);
+});

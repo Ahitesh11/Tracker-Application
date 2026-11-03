@@ -1,6 +1,6 @@
 ﻿# Tracker (Forma) — China-to-India sourcing operations
 
-Track every product line from PI to customer delivery: authorization, factory progress, China warehouse, container loading, India receiving and delivery. Movements are drafted by operators and posted only after an explicit approval. Data lives in **Supabase**.
+Track every product line from PI to customer delivery: authorization, factory progress, China warehouse, container loading, India receiving and delivery. Movements (receiving, loading, delivery, return) are checked against the quantity rules and posted in one step, with the person, time, document and photos recorded. Data lives in **Supabase**.
 
 ```
 frontend/            React + TypeScript UI (Vite)
@@ -36,15 +36,15 @@ Without it the app is open and everyone acts as Management. With it, every reque
 
 | Role | Can do |
 |---|---|
-| India Controller | create products, authorize production, revise delivery date, India receiving / delivery / return drafts, approve or reject drafts, close product lines |
-| China Controller | production instruction, acknowledgment, start, complete, vendor call-out, China receiving and loading drafts, shipments, resolve exceptions |
-| Warehouse / Logistics | create movement drafts (receiving, loading, delivery, return), shipments, raise exceptions |
+| India Controller | create products, authorize production, revise delivery date, India receiving / delivery / return, close product lines |
+| China Controller | production instruction, acknowledgment, start, complete, vendor call-out, China receiving and loading, shipments, resolve exceptions |
+| Warehouse / Logistics | record movements (receiving, loading, delivery, return), shipments, raise exceptions |
 | Management | everything, plus reopening product lines and exceptions, editing lead times and downloading the backup |
 
 ### 3b. Photos and AI receiving audit
-- **Container loading** and **India receiving** drafts need at least one photo (camera or gallery, up to 8, shrunk in the browser). Photos go to the private Supabase Storage bucket `shipment-evidence` through the backend; they are shown with short-lived signed links.
+- **Container loading**, **India receiving** and **Customer delivery** need at least one photo (camera or gallery, up to 8, shrunk in the browser). Photos go to the private Supabase Storage bucket `shipment-evidence` through the backend; they are shown with short-lived signed links.
 - Set `SUPABASE_SERVICE_ROLE_KEY` on the backend (Project Settings → API). The bucket is created on the first upload, or run [supabase/storage.sql](supabase/storage.sql).
-- When an India receiving draft is created, the AI (needs `OPENAI_API_KEY`) compares the China loading photos with the India receiving photos and the quantities, and shows **Match / Mismatch / Needs review** in the Approval Inbox with findings. It only advises: approving a *Mismatch* needs an explicit confirmation, and a reviewer still decides.
+- After an India receiving is recorded, the AI audit (run from the product form or the Audit Report; needs `OPENAI_API_KEY`) compares the China loading photos with the India receiving photos and the quantities, and shows **Match / Mismatch / Needs review** in the Audit Report with findings. It only advises: a *Mismatch* is shown in the Audit Report and the Overview so the team can raise an exception.
 
 ### 4. AI (optional)
 `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`, default `gpt-4o-mini`) enables OpenAI in the AI Assistant: chat answers over a compact summary of your workspace, and **Read a receipt or message**, which turns pasted text into movement *proposals*. Proposals only become drafts when an operator clicks create, and a draft never changes stock until a reviewer approves it. Ollama and AI Gateway are also supported (see `.env.example`).
@@ -78,8 +78,8 @@ To add or change a translation, edit `frontend/src/i18n/zh.json` (English text i
 - **Flow**: PI → approve → instruction → acknowledgment / start → production ready → **vendor call-out** → China receiving → container loading → dispatch → India receiving → customer delivery (partial returns allowed) → **close product line**. Each confirmation is a separate record; the stage is derived from the quantities.
 - **Planning** works backwards: required delivery − (transit + buffers) = latest completion; minus manufacturing days = latest start; minus the instruction confirmation buffer (default 7 days) = latest instruction. Category lead times are editable in the app and every change is logged.
 - **Exceptions**: damage, shortage, late vendor and similar problems get an owner and a deadline; damaged or missing units can be held in **quarantine** so they cannot be loaded; resolving needs a note and, for quarantined units, a decision (release to stock or remove). Management can reopen.
-- **Closing**: needs no open exceptions, no pending drafts and no goods left in a warehouse or in transit; closing with an undelivered balance (short close) needs confirmation and a reason. A closed line is locked until Management reopens it.
+- **Closing**: needs no open exceptions, no goods left in a warehouse or in transit; closing with an undelivered balance (short close) needs confirmation and a reason. A closed line is locked until Management reopens it.
 - **Duplicate clicks**: every form sends a request key, so retrying a save never creates a second record.
-- **Approval inbox**: a movement draft changes stock only when approved, validates quantities (ordered ≥ China ≥ loaded ≥ India ≥ delivered) and posts once per document reference.
+- **Movements**: each one validates quantities (ordered ≥ China ≥ loaded ≥ India ≥ delivered) and posts once per document reference. A movement that breaks a rule is refused and changes nothing. There is no separate approval step; a loading list still needs its controller's "OK to All".
 - **Action Centre** recomputes overdue work and missing steps whenever data is requested.
-- **Assistant**: local rules by default; optional Ollama or AI Gateway with a read-only workspace tool. It cannot approve or send anything.
+- **Assistant**: local rules by default; optional Ollama or AI Gateway with a read-only workspace tool. It cannot send anything, and a movement it proposes is recorded only when you press Record movement.

@@ -23,8 +23,8 @@ export function Dashboard() {
   const sum = (pick: (p: (typeof products)[number]) => number) => products.reduce((s, p) => s + pick(p), 0);
   const ordered = sum(p => p.quantity), notInChina = sum(p => p.quantity - p.china), quarantined = sum(p => p.quarantined);
   const inChina = sum(p => p.china - p.loaded), inTransit = sum(p => p.loaded - p.india), inIndia = sum(p => p.india - p.delivered), delivered = sum(p => p.delivered);
-  const pending = drafts.filter(d => d.status === 'Pending'), receiving = pending.filter(d => d.type === 'India receiving');
-  const flagged = receiving.filter(d => d.audit?.status === 'Mismatch' || d.audit?.status === 'Needs review');
+  const receiving = drafts.filter(d => d.type === 'India receiving' && d.status === 'Approved');
+  const flagged = receiving.filter(d => (d.audit?.status === 'Mismatch' || d.audit?.status === 'Needs review') && !d.auditReview);
   const openExceptions = exceptions.filter(e => e.Status === 'Open');
   const critical = alerts.filter(a => a.severity === 'Critical').length;
   const where: [string, number, string, string][] = [
@@ -67,7 +67,7 @@ export function Dashboard() {
       <Link className="stat-link" to="/fms"><Stat tone="red" label="Overdue deliveries" value={overdue.length} note={t('{n} critical alerts',{n:critical})} icon={<TriangleAlert size={18}/>}/></Link>
       <Link className="stat-link" to="/fms"><Stat tone="amber" label="At risk" value={atRisk.length} note="Will miss the date without action" icon={<Clock size={18}/>}/></Link>
       <Link className="stat-link" to="/shipments"><Stat tone="sky" label="Units in transit" value={n(inTransit)} note={t('{n} active shipments',{n:activeShipments.length})} icon={<Ship size={18}/>}/></Link>
-      <Link className="stat-link" to="/approvals"><Stat tone="orange" label="Awaiting review" value={pending.length} note={t('{n} India receipts to audit',{n:receiving.length})} icon={<ListChecks size={18}/>}/></Link>
+      <Link className="stat-link" to="/audit-report"><Stat tone="orange" label="Receipts to audit" value={receiving.filter(d => !d.audit).length} note={t('{n} India receipts so far',{n:receiving.length})} icon={<ListChecks size={18}/>}/></Link>
       <Link className="stat-link" to="/exceptions"><Stat tone={openExceptions.length ? 'pink' : 'green'} label="Open exceptions" value={openExceptions.length} note={quarantined ? t('{n} units in quarantine',{n:quarantined}) : 'Damage, shortage and delays'} icon={<ShieldAlert size={18}/>}/></Link>
     </div>
 
@@ -102,8 +102,8 @@ export function Dashboard() {
 
       <section className="panel"><SectionHeader title="India receiving audit" description="AI check of loaded versus received goods."><Link className="text-link" to="/audit-report">{t('Audit Report')} <ArrowUpRight size={15}/></Link></SectionHeader>
         <div className="audit-tally">{(['Match', 'Needs review', 'Mismatch'] as const).map(status => <div key={status} data-status={status}><strong>{drafts.filter(d => d.type === 'India receiving' && d.audit?.status === status).length}</strong><small>{t(status)}</small></div>)}<div><strong>{receiving.filter(d => !d.audit).length}</strong><small>{t('Not audited')}</small></div></div>
-        <div className="dash-list">{flagged.slice(0, 3).map((d: Draft) => { const p = products.find(p => p.id === d.productId); return <Link to="/approvals" className="dash-row" key={d.id}><div><strong>{p?.name || d.productId}</strong><small>{d.audit?.summary}</small></div><div className="dash-row-end"><Badge tone={auditTone[d.audit!.status]}>{d.audit!.status}</Badge></div></Link>; })}
-          {!flagged.length && <p className="muted dash-empty">{receiving.length ? t('No pending receipt is flagged. Run the AI audit on pending receipts.') : t('No India receipts are waiting for review.')}</p>}</div></section>
+        <div className="dash-list">{flagged.slice(0, 3).map((d: Draft) => { const p = products.find(p => p.id === d.productId); return <Link to="/audit-report" className="dash-row" key={d.id}><div><strong>{p?.name || d.productId}</strong><small>{d.audit?.summary}</small></div><div className="dash-row-end"><Badge tone={auditTone[d.audit!.status]}>{d.audit!.status}</Badge></div></Link>; })}
+          {!flagged.length && <p className="muted dash-empty">{receiving.length ? t('No receipt is flagged. Run the AI audit on receipts that were not audited.') : t('No India receipts recorded yet.')}</p>}</div></section>
 
       <section className="panel"><SectionHeader title="Vendors to chase" description="Open lines, most overdue first."/>
         <div className="dash-list">{vendors.map(v => <div className="vendor-row" key={v.name}><div><strong>{v.name}</strong><small>{t('{a} lines · {b} units', { a: v.lines, b: n(v.qty) })}{v.late > 0 && <b className="late"> · {t('{n} overdue', { n: v.late })}</b>}</small></div><div className="vendor-meter"><small>{t('{n}% in China', { n: pct(v.done, v.qty) })}</small><div className="vendor-bar"><i style={{ width: `${pct(v.done, v.qty)}%` }}/></div></div></div>)}{!vendors.length && <p className="muted dash-empty">{t('No open vendor lines.')}</p>}</div></section>

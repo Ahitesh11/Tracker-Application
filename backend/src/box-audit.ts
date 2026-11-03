@@ -1,7 +1,6 @@
 import { askOpenAI, openaiModel } from './routes/assistant.js';
 import { norm, tokens } from './loading-list.js';
-import { supabaseConfig } from './storage.js';
-import { HttpError } from './http.js';
+import { rpc } from './supabase-rpc.js';
 
 export const boxStatuses = ['MATCH', 'MISMATCH', 'UNKNOWN_ID', 'UNREADABLE'] as const;
 export type BoxStatus = typeof boxStatuses[number];
@@ -101,20 +100,8 @@ export async function aiReadBox(image: string): Promise<BoxRead> {
 export { openaiModel };
 
 // ---- storage: four SQL functions from supabase/box-audit.sql ----
-async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  const config = supabaseConfig(); if (!config) throw new HttpError(503, 'Supabase is not configured.');
-  let response: Response;
-  try { response = await fetch(`${config.url}/rest/v1/rpc/${name}`, { method: 'POST', headers: { apikey: config.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_secret: config.secret, ...args }), signal: AbortSignal.timeout(25000) }); }
-  catch { throw new HttpError(502, 'Supabase is unreachable. Check SUPABASE_URL and the network.'); }
-  const data = await response.json().catch(() => null) as { message?: string } | T | null;
-  if (!response.ok) {
-    const message = String((data as { message?: string } | null)?.message || '');
-    if (/Could not find the function|schema cache/.test(message)) throw new HttpError(503, 'Box audit tables are missing. Run supabase/box-audit.sql in the Supabase SQL Editor.');
-    throw new HttpError(502, message || `Supabase request failed (${response.status}).`);
-  }
-  return data as T;
-}
-export const saveContainerLists = (pi: string, lists: ContainerList[]) => rpc<null>('tracker_box_lists_save', { p_pi: pi, p_lists: lists });
-export const readContainerLists = () => rpc<ContainerList[]>('tracker_box_lists_read', {});
-export const saveBoxChecks = (checks: BoxCheck[]) => rpc<null>('tracker_box_checks_save', { p_checks: checks });
-export const readBoxChecks = (pi: string) => rpc<BoxCheck[]>('tracker_box_checks_read', { p_pi: pi });
+const call = <T>(name: string, args: Record<string, unknown>) => rpc<T>(name, args, 'box-audit.sql');
+export const saveContainerLists = (pi: string, lists: ContainerList[]) => call<null>('tracker_box_lists_save', { p_pi: pi, p_lists: lists });
+export const readContainerLists = () => call<ContainerList[]>('tracker_box_lists_read', {});
+export const saveBoxChecks = (checks: BoxCheck[]) => call<null>('tracker_box_checks_save', { p_checks: checks });
+export const readBoxChecks = (pi: string) => call<BoxCheck[]>('tracker_box_checks_read', { p_pi: pi });

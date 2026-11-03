@@ -57,14 +57,35 @@ const inside = (box: Box, x: number, y: number) => x >= box.x - 0.5 && x <= box.
 interface Spot { str: string; x: number; w: number; cx: number; cy: number }
 /** Text of the spots inside a box: lines top to bottom, left to right; neighbours that touch are joined without a space. */
 const joinLine = (line: Spot[]) => line.sort((a, b) => a.x - b.x).reduce((text, spot, k) => text + (k && spot.x - (line[k - 1].x + line[k - 1].w) > 1.2 ? ' ' : '') + spot.str, '');
-const tidy = (text: string) => text.replace(/-\s+/g, '-').replace(/\s+/g, ' ').trim();
+/** Chinese is written without spaces: a cell that wrapped between two characters ("露易" / "丝") is one word. */
+const cjk = '[\\u3400-\\u9fff\\uff00-\\uffef]';
+const tidy = (text: string) => text.replace(/-\s+/g, '-').replace(/\s+/g, ' ').replace(new RegExp(`(${cjk}) (?=${cjk})`, 'g'), '$1').trim();
 /** Spots grouped into lines, top to bottom. */
 function linesOf(hits: Spot[]) {
   const lines: Spot[][] = [];
   for (const spot of hits.sort((a, b) => a.cy - b.cy)) { const line = lines[lines.length - 1]; if (line && Math.abs(line[0].cy - spot.cy) < 3) line.push(spot); else lines.push([spot]); }
   return lines;
 }
-function textIn(spots: Spot[], box: Box) { return tidy(linesOf(spots.filter(i => inside(box, i.cx, i.cy))).map(joinLine).join(' ')); }
+/**
+ * The lines of one cell as text. A cell can wrap in the middle of a word ("MI" / "CROFIBER"): the first line then fills the whole cell width and the next one goes on with a letter.
+ * That is only a maybe (a wrap between two words looks the same), so the spot is marked and settled later, see `settle`.
+ */
+const maybe = '\u0001';
+function flow(lines: Spot[][], right: number) {
+  const done = lines.map(line => ({ text: joinLine(line), end: Math.max(...line.map(s => s.x + s.w)) }));
+  return done.reduce((text, line, k) => text + (k && !(done[k - 1].end >= right - 5 && /[A-Za-z]$/.test(done[k - 1].text) && /^[A-Za-z]/.test(line.text)) ? ' ' : k ? maybe : '') + line.text, '');
+}
+/** A marked wrap is one word when the two pieces together make a word that is written whole somewhere else in the same PI; otherwise it is two words. */
+function settle(rows: PiRow[], customer: string) {
+  const strings = (r: PiRow) => [r.vendor, r.code, r.description, r.size, r.material, r.colour, r.remark || ''];
+  const vocabulary = new Set(rows.flatMap(strings).concat(customer).flatMap(s => s.replace(new RegExp(maybe, 'g'), ' ').match(/[A-Za-z]{3,}/g) || []).map(w => w.toLowerCase()));
+  // the PDF fonts have no glyph for ligatures: "coffee" arrives as "Co"+NUL+"ee". The piece is put back when it makes a word we know or one written whole in this PI.
+  const known = new Set(['coffee', 'coffeetable', 'microfiber', 'mircofiber', 'fiber', 'office', 'finish', 'finished', 'three', 'floor', 'flat', 'fluted', 'floral', 'flower', 'fixed', 'fitting', 'soft', 'shelf', 'offset', 'leaf', 'fireplace', 'fire', 'fabric', 'fan', 'flap', 'flexible', 'folding', 'foldable']);
+  const lost = (s: string) => s.replace(/[A-Za-z]*\u0000[A-Za-z]*/g, word => ['ffi', 'ff', 'fi', 'fl', 'Th', 'th', 'ft'].map(l => word.replace(/\u0000/, l)).find(w => known.has(w.toLowerCase()) || vocabulary.has(w.toLowerCase())) || word.replace(/\u0000/g, '')).replace(/\u0000/g, '').replace(/coffeetable/i, 'Coffee table').replace(/mircofiber/i, 'Microfiber');
+  const fix = (s: string) => lost(s).replace(new RegExp(`([A-Za-z]*)${maybe}([A-Za-z]*)`, 'g'), (_, a: string, b: string) => vocabulary.has((a + b).toLowerCase()) || (a.length >= 3 && b.length === 1 && (a === a.toUpperCase()) === (b === b.toUpperCase())) ? a + b : `${a} ${b}`);
+  return { rows: rows.map(r => ({ ...r, vendor: fix(r.vendor), code: fix(r.code), description: fix(r.description), size: fix(r.size), material: fix(r.material), colour: fix(r.colour), remark: r.remark === undefined ? undefined : fix(r.remark) })), customer: fix(customer) };
+}
+function textIn(spots: Spot[], box: Box) { return tidy(flow(linesOf(spots.filter(i => inside(box, i.cx, i.cy))), box.x + box.w)); }
 /** Text of every column for every row. The PDF writes one row's cells together, left to right, so a row is a run of text in column order; this keeps text that spills over a cell border with its own row. */
 function rowTexts(spots: Spot[], cols: { kind: GridKind; x: number; w: number }[], bands: Box[], bodyTop: number) {
   const data = cols.filter(c => c.kind !== 'no' && c.kind !== 'picture'), mids = bands.map(b => (b.top + b.bottom) / 2), bottom = bands[bands.length - 1].bottom;
@@ -82,7 +103,7 @@ function rowTexts(spots: Spot[], cols: { kind: GridKind; x: number; w: number }[
     const anchors = ['unit', 'qty', 'desc', 'model'].map(kind => group.filter(g => data[g.k].kind === kind)).find(list => list.length) || group;
     const cy = anchors.reduce((sum, g) => sum + g.spot.cy, 0) / anchors.length;
     const row = bands.findIndex(b => cy >= b.top - 0.5 && cy <= b.bottom + 0.5), index = row >= 0 ? row : mids.reduce((best, m, i) => Math.abs(m - cy) < Math.abs(mids[best] - cy) ? i : best, 0);
-    for (const [k, column] of data.entries()) { const items = group.filter(g => g.k === k).map(g => g.spot); if (items.length) result[column.kind][index].push(linesOf(items).map(joinLine).join(' ')); }
+    for (const [k, column] of data.entries()) { const items = group.filter(g => g.k === k).map(g => g.spot); if (items.length) result[column.kind][index].push(flow(linesOf(items), column.x + column.w)); }
   }
   return Object.fromEntries(Object.entries(result).map(([kind, rows]) => [kind, rows.map(parts => tidy(parts.join(' ')))])) as Record<string, string[]>;
 }
@@ -154,7 +175,7 @@ function parseGrid(pages: PiPage[]): PiResult | undefined {
       const remark = [cell('remark'), quantityText && !/^\d+$/.test(quantityText) ? `Qty: ${quantityText}` : ''].filter(Boolean).join(' · ');
       // a photo cell can be merged over several rows: every row in it shares the photo
       const holder = interval(pictureEdges, band);
-      const image = pictureCol && width ? pictures.filter(p => { const cx = p.x + p.w / 2, cy = p.top + p.h / 2; return p.w > 8 && p.h > 8 && cx >= pictureCol.x - 1 && cx <= pictureCol.x + pictureCol.w + 1 && cy >= holder.top - 1 && cy <= holder.bottom + 1; }).sort((a, b) => b.w * b.h - a.w * a.h)[0] : undefined;
+      const image = pictureCol && width ? pictures.filter(p => { const cx = p.x + p.w / 2, cy = p.top + p.h / 2; return p.w > 3 && p.h > 3 && cx >= pictureCol.x - 1 && cx <= pictureCol.x + pictureCol.w + 1 && cy >= holder.top - 1 && cy <= holder.bottom + 1; }).sort((a, b) => b.w * b.h - a.w * a.h)[0] : undefined;
       const code = cell('model');
       const row = {
         vendor: '', code: /^\d{1,2}$/.test(code) ? '' : code, description: cell('desc'), size: cell('size'), material: cell('material'), colour: cell('colour'), unit: cell('unit').toLowerCase() || 'pcs',
@@ -175,7 +196,7 @@ function parseGrid(pages: PiPage[]): PiResult | undefined {
     const previous = pageBlocks[p - 1]?.[pageBlocks[p - 1].length - 1], first = blocks[0];
     if (previous?.atBottom && first?.atTop && !(previous.group.text && first.group.text && previous.group.text !== first.group.text)) { previous.group.text ||= first.group.text; first.group = previous.group; }
     // two different texts that both touch the page break are the two halves of one name ("Alok-15 ALLU" and "RE"); a name in the middle of its own cell never reaches the edge
-    else if (previous?.atBottom && first?.atTop && previous.group.text && first.group.text && previous.group !== first.group && previous.textBottom >= previous.bottom - 14 && first.textTop <= first.top + 14) { previous.group.text = `${previous.group.text} ${first.group.text}`; first.group = previous.group; }
+    else if (previous?.atBottom && first?.atTop && previous.group.text && first.group.text && previous.group !== first.group && previous.textBottom >= previous.bottom - 14 && first.textTop <= first.top + 14) { previous.group.text = /[㐀-鿿]$/.test(previous.group.text) && /^[㐀-鿿]/.test(first.group.text) ? previous.group.text + first.group.text : `${previous.group.text}${/[A-Za-z]$/.test(previous.group.text) && /^[A-Za-z]/.test(first.group.text) ? maybe : ' '}${first.group.text}`; first.group = previous.group; }
   });
   if (!rows.length) return undefined;
   // A package lists its components as many rows without a unit. That is one product line (a kitchen, a wardrobe, a curtain set), not dozens, so each package becomes one row and its components are kept in the specification.
@@ -207,22 +228,26 @@ function parseGrid(pages: PiPage[]): PiResult | undefined {
   for (const r of packed) if (r.isPackage) r.remark = `${r.parts!.length} components: ${r.parts!.join(', ')}`.slice(0, 190);
   // a vendor cell can be drawn in pieces, with the name in only one of them: rows without a name belong to the vendor above
   let carried = '';
-  return { rows: packed.map(({ block, unitless, pkg, parts, isPackage, page, ...row }) => { const name = block?.group.text || ''; if (name) carried = name; return { ...row, vendor: name || (block ? carried : '') }; }), customer: customer.replace(/^(no\.?|序号)\s*/i, '').replace(/\s*(no\.?|序号)$/i, '').trim(), pages: pages.length };
+  const settled = settle(packed.map(({ block, unitless, pkg, parts, isPackage, page, ...row }) => { const name = block?.group.text || ''; if (name) carried = name; return { ...row, vendor: name || (block ? carried : '') }; }), customer.replace(/^(no\.?|序号)\s*/i, '').replace(/\s*(no\.?|序号)$/i, '').trim());
+  return { ...settled, pages: pages.length };
 }
 
 /** Some PDF writers (WPS Office and others) put every letter or syllable in its own text item ("De", "s", "c", "ription"). Items that touch on one line become one item, so words can be recognised again. */
 export function mergeFragments(items: TextItem[]): TextItem[] {
-  const lines: TextItem[][] = [];
-  for (const item of items.filter(i => i.str.trim()).sort((a, b) => b.y - a.y)) {
-    const line = lines.find(l => Math.abs(l[0].y - item.y) < 1.2);
-    if (line) line.push(item); else lines.push([item]);
+  // the PDF writes a row's cells one after the other: that order is what tells the rows apart, so it is kept
+  type Placed = { item: TextItem; order: number };
+  const lines: Placed[][] = [];
+  for (const [order, item] of items.entries()) {
+    if (!item.str.trim()) continue;
+    const line = lines.find(l => Math.abs(l[0].item.y - item.y) < 1.2);
+    if (line) line.push({ item, order }); else lines.push([{ item, order }]);
   }
-  return lines.flatMap(line => line.sort((a, b) => a.x - b.x).reduce<TextItem[]>((merged, item) => {
-    const last = merged[merged.length - 1], gap = last ? item.x - (last.x + last.w) : Infinity;
-    if (last && gap < 0.8 && gap > -1.5 && !/\s$/.test(last.str)) merged[merged.length - 1] = { str: last.str + item.str, x: last.x, y: last.y, w: item.x + item.w - last.x, h: Math.max(last.h, item.h) };
-    else merged.push(item);
+  return lines.flatMap(line => line.sort((a, b) => a.item.x - b.item.x).reduce<Placed[]>((merged, { item, order }) => {
+    const last = merged[merged.length - 1], gap = last ? item.x - (last.item.x + last.item.w) : Infinity;
+    if (last && gap < 0.8 && gap > -1.5 && !/\s$/.test(last.item.str)) merged[merged.length - 1] = { order: Math.min(last.order, order), item: { str: last.item.str + item.str, x: last.item.x, y: last.item.y, w: item.x + item.w - last.item.x, h: Math.max(last.item.h, item.h) } };
+    else merged.push({ item, order });
     return merged;
-  }, []));
+  }, [])).sort((a, b) => a.order - b.order).map(p => p.item);
 }
 
 export function parsePiPages(input: PiPage[]): PiResult {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Check, ClipboardCheck, X } from 'lucide-react';
 import { useWorkspace } from '@/components/workspace-provider';
 import { useAuth } from '@/components/auth-provider';
-import { Badge, SectionHeader } from '@/components/operations-ui';
+import { Badge } from '@/components/operations-ui';
 import { Button } from '@/components/ui/button';
 import { lineTone } from '@/components/loading-list-import';
 import { useI18n } from '@/lib/i18n';
@@ -11,24 +11,27 @@ import { displayDate, type LoadingList } from '@/services/workspace-api';
 type Edit = { productId?: string; quantity?: number; remove?: boolean };
 const cell = 'min-w-0 rounded-md border border-[var(--border)] bg-white px-2 py-1 text-sm';
 
-/** Loading lists waiting for the controller, and the ones already decided. "OK to All" is the controller's approval of the whole list. */
-export function LoadingLists() {
+/** The loading lists of one shipment, shown inside the shipment's own entry. A list waiting for the controller is open; "OK to All" is the controller's approval of the whole list. */
+export function ShipmentLoadingLists({ shipment }: { shipment: string }) {
   const { data, mutate, busy } = useWorkspace(), { can, enabled, user } = useAuth(), { t } = useI18n();
   const [actor, setActor] = useState(''), [error, setError] = useState(''), [edits, setEdits] = useState<Record<string, Record<string, Edit>>>({});
-  if (!data || !data.loadingLists.length) return null;
+  const lists = (data?.loadingLists || []).filter(l => l.shipment === shipment).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  if (!data || !lists.length) return null;
   const name = enabled ? user?.name : actor, canApprove = can('loadinglist.approve'), canEdit = canApprove || can('shipment.manage');
   const act = async (list: LoadingList, action: string, body: Record<string, unknown> = {}) => { setError(''); try { await mutate(`/workspace/loading-lists/${list.id}/${action}`, { actor: name, ...body }); setEdits(e => ({ ...e, [list.id]: {} })); } catch (e) { setError(e instanceof Error ? e.message : t('Request failed.')); } };
   const patch = (list: LoadingList, lineId: string, change: Edit) => setEdits(e => ({ ...e, [list.id]: { ...e[list.id], [lineId]: { ...e[list.id]?.[lineId], ...change } } }));
-  const products = data.products.filter(p => !p.closed), lists = [...data.loadingLists].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return <section className="panel">
-    <SectionHeader title="Loading lists" description="AI-read container loading lists. Products move to Container loading only after the controller approves the whole list."/>
-    {!enabled && <div className="sample-toolbar"><input aria-label={t('Your name (required to review)')} placeholder={t('Your name (required to review)')} value={actor} onChange={e => setActor(e.target.value)} maxLength={100}/></div>}
+  const products = data.products.filter(p => !p.closed);
+  const waiting = lists.filter(l => l.status === 'Pending approval').length;
+  return <section className="shipment-lists" aria-label={t('Loading lists')}>
+    <h4>{t('Loading lists')} <small>({lists.length})</small>{waiting > 0 && <Badge tone="amber">{t('{n} waiting for approval', { n: waiting })}</Badge>}</h4>
+    <p className="muted">{t('Products move to Container loading only after the controller approves the whole list.')}</p>
+    {!enabled && waiting > 0 && <div className="sample-toolbar"><input aria-label={t('Your name (required to review)')} placeholder={t('Your name (required to review)')} value={actor} onChange={e => setActor(e.target.value)} maxLength={100}/></div>}
     {error && <div className="error-banner" role="alert">{t(error)}</div>}
-    <div className="audit-cards">{lists.map(list => {
+    <div className="shipment-list-items">{lists.map(list => {
       const pending = list.status === 'Pending approval', mine = edits[list.id] || {}, flagged = list.lines.filter(l => l.status !== 'Matched').length, changes = Object.entries(mine).filter(([, v]) => v.productId !== undefined || v.quantity !== undefined || v.remove);
-      return <article key={list.id} className="audit-card">
-        <header><div><strong>{list.id} · {list.shipment} / {list.container}</strong><small>{list.fileName} · {list.createdBy} · {displayDate(list.createdAt)}</small></div><div className="inline-actions"><Badge tone={lineTone[list.status]}>{list.status}</Badge>{flagged > 0 && <Badge tone="red">{t('{n} need review', { n: flagged })}</Badge>}</div></header>
-        <div style={{ overflowX: 'auto' }}><table className="data-table"><thead><tr>{['Product', 'PI', 'Listed qty', 'Status'].map(h => <th key={h}>{t(h)}</th>)}{pending && canEdit && <th/>}</tr></thead><tbody>{list.lines.map(l => {
+      return <details key={list.id} className="shipment-list" open={pending}>
+        <summary><div className="cell-stack"><strong>{list.id} · {list.container}</strong><small>{list.fileName} · {list.createdBy} · {displayDate(list.createdAt)} · {t('{n} lines', { n: list.lines.length })}</small></div><div className="inline-actions"><Badge tone={lineTone[list.status]}>{list.status}</Badge>{flagged > 0 && <Badge tone="red">{t('{n} need review', { n: flagged })}</Badge>}</div></summary>
+        <div className="table-wrap"><table className="data-table"><thead><tr>{['Product', 'PI', 'Listed qty', 'Status'].map(h => <th key={h}>{t(h)}</th>)}{pending && canEdit && <th/>}</tr></thead><tbody>{list.lines.map(l => {
           const p = data.products.find(x => x.id === l.productId), e = mine[l.id] || {}, gone = e.remove;
           return <tr key={l.id} style={gone ? { opacity: 0.4 } : undefined}>
             <td>{pending && canEdit && l.status !== 'Matched' ? <select className={cell} style={{ minWidth: 240 }} value={e.productId ?? l.productId} onChange={ev => patch(list, l.id, { productId: ev.target.value })}><option value="">{t('Choose the product')}</option>{products.map(x => <option key={x.id} value={x.id}>{x.pi} · {x.name}</option>)}</select> : <div className="cell-stack"><strong>{p?.name || l.code || l.description}</strong><small>{l.code}</small></div>}</td>
@@ -44,6 +47,6 @@ export function LoadingLists() {
           {!canApprove && <small className="muted">{t('Your role can upload and correct loading lists but cannot approve them.')}</small>}
         </div>}
         <details><summary>{t('Audit trail')} ({list.trail.length})</summary><ul>{list.trail.map((e, i) => <li key={i}><strong>{t(e.event)}</strong> · {e.actor} · {displayDate(e.at)}<br/><small>{e.detail}</small></li>)}</ul></details>
-      </article>; })}</div>
+      </details>; })}</div>
   </section>;
 }

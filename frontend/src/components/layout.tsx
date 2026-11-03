@@ -17,7 +17,7 @@ export function Layout() {
   const [collapsed, setCollapsed] = useState(false), [mobileOpen, setMobileOpen] = useState(false), [palette, setPalette] = useState(false);
   const { data, error, refresh, notice } = useWorkspace(), { enabled, user, logout, can, canPage } = useAuth(), { t } = useI18n();
   const location = useLocation(), current = navigation.find(item => item.path === location.pathname);
-  const pending = data?.drafts.filter(d => d.status === 'Pending').length || 0, openExceptions = data?.exceptions.filter(e => e.Status === 'Open').length || 0;
+  const openExceptions = data?.exceptions.filter(e => e.Status === 'Open').length || 0;
   useEffect(() => { setMobileOpen(false); document.getElementById('main')?.scrollTo({ top: 0 }); }, [location.pathname]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -33,7 +33,7 @@ export function Layout() {
     <aside className="sidebar">
       <Link to="/" className="brand" aria-label="Forma home"><span className="brand-mark"><Logo size={40}/></span><span>Tracker<span className="brand-dot">.</span><small></small></span></Link>
       <div className="workspace-label">{collapsed ? 'FMS' : t('WORKSPACE')}</div>
-      <nav aria-label={t('Main navigation')}>{navigation.filter(item => !hiddenFromSidebar.includes(item.path) && canPage(item.path) && (item.path !== '/administration' || (enabled && can('users.manage')))).map(({ path, label, icon: Icon }) => <NavLink key={path} to={path} end={path === '/'} title={t(label)} className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}><Icon size={18}/><span className="nav-label">{t(label)}</span>{path === '/approvals' && pending > 0 && <span className="nav-count">{pending}</span>}{path === '/exceptions' && openExceptions > 0 && <span className="nav-count">{openExceptions}</span>}</NavLink>)}</nav>
+      <nav aria-label={t('Main navigation')}>{navigation.filter(item => !hiddenFromSidebar.includes(item.path) && canPage(item.path) && (item.path !== '/administration' || (enabled && can('users.manage')))).map(({ path, label, icon: Icon }) => <NavLink key={path} to={path} end={path === '/'} title={t(label)} className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}><Icon size={18}/><span className="nav-label">{t(label)}</span>{path === '/exceptions' && openExceptions > 0 && <span className="nav-count">{openExceptions}</span>}</NavLink>)}</nav>
       <div className="sidebar-bottom">{collapsed ? <div className="workspace-profile" style={{ justifyContent: 'center' }}><span className="avatar">T</span></div> : <div className="workspace-profile"><span className="avatar">LW</span><div><strong></strong><small>{t('India ↔ China')}</small></div><span className="online-dot" title={t('Backend online')}/></div>}</div>
     </aside>
     <div className="main-shell">

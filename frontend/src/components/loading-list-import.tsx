@@ -52,7 +52,7 @@ export function LoadingListTable({ list }: { list: ReturnType<typeof useLoadingL
   if (!result) return null;
   return <>
     <div className="info-banner"><span>{t('{n} lines read ({how}). {m} need review.', { n: result.read, how: result.source === 'ai' ? t('AI reading') : t('Spreadsheet columns read by rules'), m: flagged })}</span></div>
-    <div style={{ overflowX: 'auto' }}><table className="data-table"><thead><tr>{['#', 'As read from the list (editable)', 'Product (matched)', 'Customer / PI', 'Qty', 'Unit', 'Status', ''].map((h, i) => <th key={i}>{t(h)}</th>)}</tr></thead>
+    <div className="table-wrap"><table className="data-table"><thead><tr>{['#', 'As read from the list (editable)', 'Product (matched)', 'Customer / PI', 'Qty', 'Unit', 'Status', ''].map((h, i) => <th key={i}>{t(h)}</th>)}</tr></thead>
       <tbody>{view.map((l, i) => <tr key={l.id}>
         <td>{i + 1}</td>
         <td><div className="cell-stack"><input className={cell} style={{ minWidth: 130, fontWeight: 700 }} value={l.code} aria-label={t('Carton mark / model')} onChange={e => edit(l.id, { code: e.target.value })} onBlur={() => void rematch(l.id)} maxLength={100}/><input className={cell} style={{ minWidth: 190 }} value={l.description} aria-label={t('Product description')} onChange={e => edit(l.id, { description: e.target.value })} onBlur={() => void rematch(l.id)} maxLength={200}/></div></td>
