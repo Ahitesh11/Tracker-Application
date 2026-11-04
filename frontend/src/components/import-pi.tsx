@@ -14,7 +14,7 @@ const cell = 'w-full min-w-0 rounded-md border border-[var(--border)] bg-white p
 /** Upload a PI PDF: every product row in it becomes an editable line, then all lines are created in one go. */
 export function ImportPi({ close }: { close: () => void }) {
   const { data, mutate, busy } = useWorkspace(), { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null);
-  const [lines, setLines] = useState<Line[]>([]), [customer, setCustomer] = useState(''), [reading, setReading] = useState(false), [fileName, setFileName] = useState('');
+  const [lines, setLines] = useState<Line[]>([]), [customer, setCustomer] = useState(''), [reading, setReading] = useState(false), [fileName, setFileName] = useState(''), [allDate, setAllDate] = useState('');
   const [error, setError] = useState(''), [requestId] = useRequestId(), [uploading, setUploading] = useState(false);
   useEffect(() => { dialog.current?.showModal(); }, []);
   const leads = data?.leads || [], fallbackLead = leads.find(l => l.category === 'Furniture' && l.subcategory === 'Default') || leads[0], fallback = fallbackLead ? `${fallbackLead.category}|${fallbackLead.subcategory}` : '';
@@ -22,7 +22,7 @@ export function ImportPi({ close }: { close: () => void }) {
   /** A text PDF is read right in the browser. Photos and scanned PDFs are read by the AI (OpenAI key needed). */
   async function pick(files: File[]) {
     if (!files.length) return;
-    if (files.filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)).length > 1) { setError('Choose either one PDF or photos, not both.'); return; } setError(''); setLines([]); setFileName(files.length > 1 ? `${files.length} files` : files[0].name); setReading(true);
+    if (files.filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)).length > 1) { setError('Choose either one PDF or photos, not both.'); return; } setError(''); setLines([]); setAllDate(''); setFileName(files.length > 1 ? `${files.length} files` : files[0].name); setReading(true);
     try {
       const pdf = files.find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)), photos = files.filter(f => f !== pdf);
       if (pdf && photos.length) throw new Error('Choose either one PDF or photos, not both.');
@@ -71,11 +71,12 @@ export function ImportPi({ close }: { close: () => void }) {
       <Field label={t('PI file (PDF or photos)')}><input type="file" multiple accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" onChange={e => pick([...(e.target.files || [])])}/></Field><p className="muted">{t('A text PDF is read instantly. Photos and scanned PDFs are read by AI and need the OpenAI key.')}</p>
       {reading && <p className="muted">{t('Reading the file…')}</p>}
       {lines.length > 0 && <>
-        <p className="muted">{t('{n} rows found in {file}. Check every row, fix anything that is wrong, and remove rows you do not need.', { n: lines.length, file: fileName })}</p><p className="muted">{t('Enter the delivery date for each row. A date set on one row fills the other rows of the same vendor that have no date yet.')}</p>
+        <p className="muted">{t('{n} rows found in {file}. Check every row, fix anything that is wrong, and remove rows you do not need.', { n: lines.length, file: fileName })}</p><p className="muted">{t('Enter the delivery date for each row, or set one date for all rows above. A date set on one row fills the other rows of the same vendor that have no date yet.')}</p>
         <div className="form-grid">
           <Field label={t('Final PI number')}><input name="pi" required maxLength={200}/></Field>
           <Field label={t('Order reference')}><input name="order" required maxLength={200}/></Field>
           <Field label={t('Customer name')}><input value={customer} onChange={e => setCustomer(e.target.value)} required maxLength={200}/></Field>
+          <Field label={t('Delivery date (all rows)')}><input type="date" value={allDate} onChange={e => { setAllDate(e.target.value); setLines(list => list.map(l => ({ ...l, required: e.target.value }))); }}/></Field>
         </div>
         <div className="table-wrap"><table className="data-table"><thead><tr>{['#', 'Photo', 'Vendor', 'Product name', 'Dimensions', 'Specifications', 'Qty', 'Unit', 'Required delivery', 'Category', ''].map((h, i) => <th key={i}>{t(h)}</th>)}</tr></thead>
           <tbody>{lines.map((l, i) => <tr key={l.key}>
