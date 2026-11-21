@@ -87,17 +87,29 @@ function settle(rows: PiRow[], customer: string) {
 }
 function textIn(spots: Spot[], box: Box) { return tidy(flow(linesOf(spots.filter(i => inside(box, i.cx, i.cy))), box.x + box.w)); }
 /** Text of every column for every row. The PDF writes one row's cells together, left to right, so a row is a run of text in column order; this keeps text that spills over a cell border with its own row. */
-function rowTexts(spots: Spot[], cols: { kind: GridKind; x: number; w: number }[], bands: Box[], bodyTop: number) {
+function rowTexts(spots: Spot[], cols: { kind: GridKind; x: number; w: number }[], bands: Box[], bodyTop: number, verticals: { x: number; top: number; bottom: number }[] = []) {
   const data = cols.filter(c => c.kind !== 'no' && c.kind !== 'picture'), mids = bands.map(b => (b.top + b.bottom) / 2), bottom = bands[bands.length - 1].bottom;
   const columnOf = (s: Spot) => data.findIndex(c => s.cx >= c.x - 0.5 && s.cx <= c.x + c.w + 0.5);
-  const groups: { spot: Spot; k: number }[][] = []; let previous = Infinity;
+  // A cell merged over several columns ("same as sample" across Material and Colour) has no vertical border between them. A border counts as missing only
+  // where the table draws that border elsewhere, so PDFs without vertical lines are not affected.
+  const drawn = (x: number) => verticals.some(v => near(v.x, x, 2)), present = (x: number, y: number) => verticals.some(v => near(v.x, x, 2) && y >= v.top - 1 && y <= v.bottom + 1);
+  const span = (k: number, y: number): [number, number] => { let a = k, b = k; while (a > 0 && drawn(data[a].x) && !present(data[a].x, y)) a--; while (b < data.length - 1 && drawn(data[b + 1].x) && !present(data[b + 1].x, y)) b++; return [a, b]; };
+  const groups: { spot: Spot; k: number }[][] = [], merged: { spot: Spot; from: number; to: number }[] = []; let previous = Infinity;
   for (const spot of spots) {
     const k = spot.cy < bodyTop || spot.cy > bottom + 20 ? -1 : columnOf(spot);
     if (k < 0) continue;
+    const [from, to] = span(k, spot.cy);
+    if (from !== to) { merged.push({ spot, from, to }); continue; } // written on its own, not with the cells of its row
     if (k < previous) groups.push([]);
     groups[groups.length - 1].push({ spot, k }); previous = k;
   }
   const result = Object.fromEntries(data.map(c => [c.kind, bands.map(() => [] as string[])])) as Record<string, string[][]>;
+  const mergedCells = new Map<string, { index: number; from: number; to: number; items: Spot[] }>();
+  for (const m of merged) {
+    const row = bands.findIndex(b => m.spot.cy >= b.top - 0.5 && m.spot.cy <= b.bottom + 0.5), index = row >= 0 ? row : mids.reduce((best, mid, i) => Math.abs(mid - m.spot.cy) < Math.abs(mids[best] - m.spot.cy) ? i : best, 0), id = `${index}:${m.from}:${m.to}`;
+    mergedCells.set(id, { index, from: m.from, to: m.to, items: [...(mergedCells.get(id)?.items || []), m.spot] });
+  }
+  for (const { index, from, to, items } of mergedCells.values()) result[data[from].kind][index].push(flow(linesOf(items), data[to].x + data[to].w));
   for (const group of groups) {
     // the single-line cells (unit, quantity, description, code) are never clipped, so they say which row the group belongs to
     const anchors = ['unit', 'qty', 'desc', 'model'].map(kind => group.filter(g => data[g.k].kind === kind)).find(list => list.length) || group;
@@ -129,18 +141,27 @@ function parseGrid(pages: PiPage[]): PiResult | undefined {
     if (fromCells) for (const r of rects) if (r.bottom - r.top >= 1.2 && r.w > 5 && r.w < (page.width || Infinity) * 0.95 && r.bottom - r.top < page.height * 0.95) lines.push({ y: r.top, x0: r.x, x1: r.x + r.w }, { y: r.bottom, x0: r.x, x1: r.x + r.w });
     const spots: Spot[] = page.items.filter(i => i.str.trim()).map(i => ({ str: i.str.trim(), x: i.x, w: i.w, cx: i.x + i.w / 2, cy: page.height - i.y - i.h * 0.3 }));
     let bodyTop = 0;
-    const head = spots.find(i => /^description$/i.test(i.str));
+    // the header can carry a second language in the same text item ("Description 品名")
+    const head = spots.find(i => /^description(\s|$)|^品名$|^description\s*品名/i.test(i.str));
     if (head) {
       const cell = rects.filter(r => inside(r, head.cx, head.cy) && r.bottom - r.top > 6 && r.bottom - r.top < 80).sort((a, b) => (a.w * (a.bottom - a.top)) - (b.w * (b.bottom - b.top)))[0];
       if (cell) {
-        const found = rects.filter(r => near(r.top, cell.top, 2) && near(r.bottom, cell.bottom, 2)).sort((a, b) => a.x - b.x)
-          .map(r => { const kind = gridWords.find(([, re]) => re.test(textIn(spots, r)))?.[0]; return kind && { kind, x: r.x, w: r.w }; }).filter((c): c is { kind: GridKind; x: number; w: number } => Boolean(c));
+        const label = (r: Box) => gridWords.find(([, re]) => re.test(textIn(spots, r)))?.[0];
+        const toColumns = (boxes: Box[]) => boxes.map(r => { const kind = label(r); return kind && { kind, x: r.x, w: r.w }; }).filter((c): c is { kind: GridKind; x: number; w: number } => Boolean(c));
+        let found = toColumns(rects.filter(r => near(r.top, cell.top, 2) && near(r.bottom, cell.bottom, 2)).sort((a, b) => a.x - b.x)), tableLeft = Infinity;
+        // Header drawn as one filled bar with thin vertical lines between the labels (no rectangle per label): the columns are the gaps between those lines.
+        if (!(found.some(c => c.kind === 'desc') && found.some(c => c.kind === 'qty'))) {
+          const verticals = rects.filter(r => r.w < 1.2 && r.bottom - r.top > 6 && r.top <= cell.top + 3 && r.bottom >= cell.bottom - 3).map(r => r.x + r.w / 2).sort((a, b) => a - b).reduce<number[]>((list, x) => (list.length && x - list[list.length - 1] < 2 ? list : [...list, x]), []);
+          const byLines = toColumns(verticals.slice(0, -1).map((x, i) => ({ x, w: verticals[i + 1] - x, top: cell.top, bottom: cell.bottom })));
+          if (byLines.some(c => c.kind === 'desc') && byLines.some(c => c.kind === 'qty')) { found = byLines; tableLeft = verticals[0]; }
+        }
         if (found.some(c => c.kind === 'desc') && found.some(c => c.kind === 'qty')) {
           cols = found; bodyTop = cell.bottom - 1;
           // the first column (vendor name, merged cells) runs from the table's left border to the first labelled column
-          const left = Math.min(...lines.filter(l => l.y < cell.bottom + 1).map(l => l.x0), found[0].x), first = found[0];
+          const left = Math.min(...lines.filter(l => l.y < cell.bottom + 1).map(l => l.x0), found[0].x, tableLeft), first = found[0];
           vendorCol = first.x - left > 8 ? { x: left, w: first.x - left } : undefined;
-          if (vendorCol) customer ||= textIn(spots, { ...vendorCol, top: cell.top, bottom: cell.bottom });
+          // the header above the vendor column holds the buyer's name, unless it is only the word "Vendor"
+          if (vendorCol) { const label = textIn(spots, { ...vendorCol, top: cell.top, bottom: cell.bottom }); if (!/^(vendor|supplier|factory|brand|no\.?)(\s*name)?$|^(供应商|厂家|品牌|序号)$/i.test(label)) customer ||= label; }
           noCol = fromCells ? found.find(c => c.kind === 'no') : undefined;
         }
       }
@@ -168,7 +189,7 @@ function parseGrid(pages: PiPage[]): PiResult | undefined {
     const noEdges = noCol ? distinct([tableTop, ...across(noCol).filter(y => y > tableTop + 2 && y < tableBottom - 2), tableBottom]) : [];
     const noBlocks = noEdges.flatMap((y, i) => i < noEdges.length - 1 ? [{ top: y, bottom: noEdges[i + 1], label: textIn(spots, { ...noCol!, top: y, bottom: noEdges[i + 1] }) }] : []);
     const pictures = (page.pictures || []).map(p => ({ ...p, top: page.height - p.y - p.h })), width = page.width || 0;
-    const texts = rowTexts(spots, cols, bands, bodyTop);
+    const texts = rowTexts(spots, cols, bands, bodyTop, rects.filter(r => r.w < 1.2 && r.bottom - r.top > 6).map(r => ({ x: r.x + r.w / 2, top: r.top, bottom: r.bottom })));
     for (const [bandIndex, band] of bands.entries()) {
       const mid = (band.top + band.bottom) / 2, cell = (kind: GridKind) => texts[kind]?.[bandIndex] || '';
       const quantityText = cell('qty'), parts = quantityText.match(/\d+/g) || [], total = /^\d+(\s*\+\s*\d+)+$/.test(quantityText) ? parts.reduce((sum, n) => sum + Number(n), 0) : Number(parts[0] || 0);
