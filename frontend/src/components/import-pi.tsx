@@ -6,13 +6,13 @@ import { Button } from '@/components/ui/button';
 import { ActorField, useRequestId } from '@/components/form-helpers';
 import { useI18n } from '@/lib/i18n';
 import { cropPictures, guessCategory, parsePiPages, readImages, readPdf, renderPdfPages, type PiResult } from '@/lib/pi-parser';
-import { request } from '@/services/workspace-api';
+import { request, type Product } from '@/services/workspace-api';
 
 interface Line { key: number; vendor: string; name: string; dimensions: string; specs: string; quantity: number; unit: string; lead: string; photo: string; required: string }
 const cell = 'w-full min-w-0 rounded-md border border-[var(--border)] bg-white px-2 py-1 text-sm';
 
 /** Upload a PI PDF: every product row in it becomes an editable line, then all lines are created in one go. */
-export function ImportPi({ close }: { close: () => void }) {
+export function ImportPi({ close, onCreated }: { close: () => void; /** Receives the product lines this import created. */ onCreated?: (products: Product[]) => void }) {
   const { data, mutate, busy } = useWorkspace(), { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null);
   const [lines, setLines] = useState<Line[]>([]), [customer, setCustomer] = useState(''), [reading, setReading] = useState(false), [fileName, setFileName] = useState(''), [allDate, setAllDate] = useState('');
   const [error, setError] = useState(''), [requestId] = useRequestId(), [uploading, setUploading] = useState(false);
@@ -62,7 +62,10 @@ export function ImportPi({ close }: { close: () => void }) {
       }));
       const paths = lines.map(l => l.photo && uploads.has(l.photo) ? [uploads.get(l.photo)!] : []);
       setUploading(false);
-      await mutate('/workspace/products/bulk', { ...values, customer, requestId, rows: lines.map((l, i) => { const [category, subcategory] = l.lead.split('|'); return { vendor: l.vendor, name: l.name, dimensions: l.dimensions, specs: l.specs, quantity: l.quantity, unit: l.unit, category, subcategory, photos: paths[i], required: l.required }; }) }); close();
+      const known = new Set(data?.products.map(p => p.id));
+      const saved = await mutate('/workspace/products/bulk', { ...values, customer, requestId, rows: lines.map((l, i) => { const [category, subcategory] = l.lead.split('|'); return { vendor: l.vendor, name: l.name, dimensions: l.dimensions, specs: l.specs, quantity: l.quantity, unit: l.unit, category, subcategory, photos: paths[i], required: l.required }; }) });
+      if (!saved) return;
+      close(); onCreated?.(saved.products.filter(p => !known.has(p.id) && p.pi === String(values.pi).trim()));
     } catch (e) { setUploading(false); setError(e instanceof Error ? e.message : t('Unable to create product.')); }
   }
   return <dialog className="op-dialog" style={{ width: 'min(1180px, 96vw)', maxWidth: '96vw' }} ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>

@@ -47,8 +47,8 @@ function ContainerLists({ pi, saved, onSaved }: { pi: string; saved: BoxAuditDat
     {error && <div className="error-banner" role="alert">{error}</div>}
     {table && <>
       {table.problems.length > 0 && <div className="error-banner" role="alert"><strong>{t('Fix these rows in the file and upload it again:')}</strong><ul>{table.problems.slice(0, 12).map(p => <li key={p}>{p}</li>)}</ul>{table.problems.length > 12 && <small>{t('{n} more', { n: table.problems.length - 12 })}</small>}</div>}
-      {table.lists.length > 0 && <div className="table-wrap"><table className="data-table"><thead><tr>{['Container ID', 'Supplier', 'Materials', 'Total quantity'].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
-        <tbody>{table.lists.map(l => <tr key={l.containerId}><td><strong>{l.containerId}</strong></td><td>{l.supplier}</td><td>{l.lines.map(x => `${x.material} × ${x.quantity}`).join('; ')}</td><td>{l.lines.reduce((n, x) => n + x.quantity, 0)}</td></tr>)}</tbody></table></div>}
+      {table.lists.length > 0 && <div className="table-wrap"><table className="data-table"><thead><tr>{['Container ID', 'Supplier', 'Materials', 'Total quantity'].map(h => <th key={h} className={['Total quantity'].includes(h) ? 'num' : undefined}>{t(h)}</th>)}</tr></thead>
+        <tbody>{table.lists.map(l => <tr key={l.containerId}><td><strong>{l.containerId}</strong></td><td>{l.supplier}</td><td>{l.lines.map(x => `${x.material} × ${x.quantity}`).join('; ')}</td><td className="num">{l.lines.reduce((n, x) => n + x.quantity, 0)}</td></tr>)}</tbody></table></div>}
       <div className="sample-toolbar"><Button onClick={() => void submit()} disabled={busy || table.problems.length > 0 || !table.lists.length}>{busy ? t('Saving…') : t('Save {n} container lists', { n: table.lists.length })}</Button>{saved.length > 0 && <small className="muted">{t('Saving replaces the container lists already saved for this PI.')}</small>}</div>
     </>}
   </section>;
@@ -117,9 +117,9 @@ function Results({ data }: { data: BoxAuditData }) {
       <Stat tone="amber" label="UNREADABLE" value={s.counts.UNREADABLE} note="Check the box by hand"/>
     </div>
     <section className="panel"><SectionHeader title="PI result" description="What of this PI has been received, and what is still pending."/>
-      <div className="table-wrap"><table className="data-table"><thead><tr>{['PI item', 'Ordered', 'In container lists', 'Received', 'Pending'].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
-        <tbody>{s.items.map(i => <tr key={i.name}><td>{i.name}</td><td>{i.ordered}</td><td>{i.listed}</td><td>{i.received}</td><td>{i.pending > 0 ? <Badge tone="amber">{String(i.pending)}</Badge> : <Badge tone="green">0</Badge>}</td></tr>)}
-          <tr><td><strong>{t('Total')}</strong></td><td><strong>{s.ordered}</strong></td><td/><td><strong>{s.received}</strong></td><td><strong>{s.pending}</strong></td></tr></tbody></table></div>
+      <div className="table-wrap"><table className="data-table"><thead><tr>{['PI item', 'Ordered', 'In container lists', 'Received', 'Pending'].map(h => <th key={h} className={['Ordered','In container lists','Received','Pending'].includes(h) ? 'num' : undefined}>{t(h)}</th>)}</tr></thead>
+        <tbody>{s.items.map(i => <tr key={i.name}><td>{i.name}</td><td className="num">{i.ordered}</td><td className="num">{i.listed}</td><td className="num">{i.received}</td><td className="num">{i.pending > 0 ? <Badge tone="amber">{String(i.pending)}</Badge> : <Badge tone="green">0</Badge>}</td></tr>)}
+          <tr><td><strong>{t('Total')}</strong></td><td className="num"><strong>{s.ordered}</strong></td><td/><td className="num"><strong>{s.received}</strong></td><td className="num"><strong>{s.pending}</strong></td></tr></tbody></table></div>
       {s.duplicates.length > 0 && <p className="muted" style={{ padding: '0 24px 16px' }}>{t('{n} boxes repeat a container line that was already received:', { n: s.duplicates.length })} {s.duplicates.slice(0, 10).map(d => `#${d.boxNo} (${d.containerId})`).join(', ')}</p>}
     </section>
     <section className="panel"><SectionHeader title="Unhatch list" description="Material that is not in this PI at all."/>

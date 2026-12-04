@@ -43,9 +43,9 @@ export function DispatchDialog({ products, close, onHistory }: { products: Produ
       <div className="info-banner" role="note">{t('A dispatch note (PDF) is created for each customer. It does not change stock: record the delivery itself as before.')}</div>
       {products.length > ready.length && <p className="muted">{t('{n} selected products have nothing in the India warehouse and are left out.', { n: products.length - ready.length })}</p>}
       {customers.length > 1 && <p className="muted">{t('You selected {n} customers: one dispatch note is created for each.', { n: customers.length })}</p>}
-      <div className="table-wrap" style={{ maxHeight: 260 }}><table className="data-table"><thead><tr>{['Product', 'Customer / PI', 'In India', 'Dispatch qty', ''].map((h, i) => <th key={i}>{t(h)}</th>)}</tr></thead>
-        <tbody>{lines.map(p => <tr key={p.id}><td>{p.name}</td><td><div className="cell-stack"><span>{p.customer}</span><small>{p.pi}</small></div></td><td>{left(p)} {p.unit}</td>
-          <td><input type="number" min={1} max={left(p)} step={1} value={quantity[p.id] ?? ''} onChange={e => setQuantity(q => ({ ...q, [p.id]: Number(e.target.value) }))} style={{ width: 90 }} aria-label={t('Dispatch qty')}/></td>
+      <div className="table-wrap" style={{ maxHeight: 260 }}><table className="data-table"><thead><tr>{['Product', 'Customer / PI', 'In India', 'Dispatch qty', ''].map((h, i) => <th key={i} className={['In India','Dispatch qty'].includes(h) ? 'num' : undefined}>{t(h)}</th>)}</tr></thead>
+        <tbody>{lines.map(p => <tr key={p.id}><td>{p.name}</td><td><div className="cell-stack"><span>{p.customer}</span><small>{p.pi}</small></div></td><td className="num">{left(p)} {p.unit}</td>
+          <td className="num"><input type="number" min={1} max={left(p)} step={1} value={quantity[p.id] ?? ''} onChange={e => setQuantity(q => ({ ...q, [p.id]: Number(e.target.value) }))} style={{ width: 90 }} aria-label={t('Dispatch qty')}/></td>
           <td><Button type="button" variant="ghost" size="icon" aria-label={t('Remove row')} onClick={() => setRemoved(r => new Set(r).add(p.id))}><Trash2 size={15}/></Button></td></tr>)}</tbody></table></div>
       <div className="form-grid">
         <Field label={t('Dispatch date')}><input name="date" type="date" required defaultValue={data?.today} max={data?.today}/></Field>

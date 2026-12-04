@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState } from 'react';
-import { NavLink, Link, Outlet, useLocation, Navigate } from 'react-router-dom';
+import { NavLink, Link, Outlet, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { Logo } from '@/components/logo';
 import { PanelLeftClose, PanelLeftOpen, RefreshCw, ChevronRight, CircleHelp, Search, Menu, CheckCircle2, X, LogOut } from 'lucide-react';
 import { navigation } from '@/config/navigation';
@@ -15,14 +15,24 @@ import { displayDate } from '@/services/workspace-api';
 
 export function Layout() {
   const [collapsed, setCollapsed] = useState(false), [mobileOpen, setMobileOpen] = useState(false), [palette, setPalette] = useState(false);
-  const { data, error, refresh, notice } = useWorkspace(), { enabled, user, logout, can, canPage } = useAuth(), { t } = useI18n();
+  const { data, error, refresh, notice, select } = useWorkspace(), { enabled, user, logout, can, canPage } = useAuth(), { t } = useI18n();
   const location = useLocation(), current = navigation.find(item => item.path === location.pathname);
+  // a scanned product sticker links to ?product=ID: open that product once the workspace has loaded
+  const navigate = useNavigate(), [scanned, setScanned] = useState(() => new URLSearchParams(window.location.search).get('product'));
+  useEffect(() => {
+    if (!scanned || !data) return;
+    if (data.products.some(p => p.id === scanned)) select(scanned);
+    setScanned(null); navigate(location.pathname, { replace: true });
+  }, [scanned, data, select, navigate, location.pathname]);
   const openExceptions = data?.exceptions.filter(e => e.Status === 'Open').length || 0;
+  const visible = navigation.filter(item => !hiddenFromSidebar.includes(item.path) && canPage(item.path) && (item.path !== '/administration' || (enabled && can('users.manage'))));
+  const groups = [...new Set(visible.map(item => item.group))];
   useEffect(() => { setMobileOpen(false); document.getElementById('main')?.scrollTo({ top: 0 }); }, [location.pathname]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const typing = /INPUT|TEXTAREA|SELECT/.test((event.target as HTMLElement)?.tagName || '');
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setPalette(open => !open); }
+      else if (event.key === 'Escape') setMobileOpen(false);
       else if (event.key === '/' && !typing) { event.preventDefault(); setPalette(true); }
     };
     document.addEventListener('keydown', onKey); return () => document.removeEventListener('keydown', onKey);
@@ -33,7 +43,7 @@ export function Layout() {
     <aside className="sidebar">
       <Link to="/" className="brand" aria-label="Forma home"><span className="brand-mark"><Logo size={40}/></span><span>Tracker<span className="brand-dot">.</span><small></small></span></Link>
       <div className="workspace-label">{collapsed ? 'FMS' : t('WORKSPACE')}</div>
-      <nav aria-label={t('Main navigation')}>{navigation.filter(item => !hiddenFromSidebar.includes(item.path) && canPage(item.path) && (item.path !== '/administration' || (enabled && can('users.manage')))).map(({ path, label, icon: Icon }) => <NavLink key={path} to={path} end={path === '/'} title={t(label)} className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}><Icon size={18}/><span className="nav-label">{t(label)}</span>{path === '/exceptions' && openExceptions > 0 && <span className="nav-count">{openExceptions}</span>}</NavLink>)}</nav>
+      <nav aria-label={t('Main navigation')}>{groups.map(group => <div className="nav-group" role="group" aria-label={group ? t(group) : undefined} key={group || 'home'}>{group && <div className="nav-group-title" aria-hidden="true">{t(group)}</div>}{visible.filter(item => item.group === group).map(({ path, label, icon: Icon }) => <NavLink key={path} to={path} end={path === '/'} title={t(label)} className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}><Icon size={16}/><span className="nav-label">{t(label)}</span>{path === '/exceptions' && openExceptions > 0 && <span className="nav-count">{openExceptions}</span>}</NavLink>)}</div>)}</nav>
       <div className="sidebar-bottom">{collapsed ? <div className="workspace-profile" style={{ justifyContent: 'center' }}><span className="avatar">T</span></div> : <div className="workspace-profile"><span className="avatar">LW</span><div><strong></strong><small>{t('India ↔ China')}</small></div><span className="online-dot" title={t('Backend online')}/></div>}</div>
     </aside>
     <div className="main-shell">

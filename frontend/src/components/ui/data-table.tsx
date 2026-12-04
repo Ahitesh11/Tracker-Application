@@ -16,9 +16,11 @@ const write = (key: string, value: string) => { try { localStorage.setItem(key, 
  * The one table of the app: sticky header, a first column that stays in view while scrolling sideways, numbers aligned to the right,
  * a remembered row density, and pages of rows so that hundreds of products stay quick.
  */
-export function DataTable<T>({ columns, rows, rowKey, emptyMessage = 'No records to display.', selection }: { columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; emptyMessage?: string; /** Adds a checkbox column. */ selection?: { selected: Set<string>; onChange: (selected: Set<string>) => void } }) {
+export function DataTable<T>({ columns: given, rows, rowKey, emptyMessage = 'No records to display.', selection }: { columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; emptyMessage?: string; /** Adds a checkbox column. */ selection?: { selected: Set<string>; onChange: (selected: Set<string>) => void } }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null), { t } = useI18n();
   const [compact, setCompact] = useState(() => read('tracker.density') === 'compact'), [size, setSize] = useState(() => { const saved = Number(read('tracker.pageSize')); return sizes.includes(saved) ? saved : 50; }), [page, setPage] = useState(0);
+  // the first column identifies the row, so it is pinned unless the page picked its own pinned columns
+  const columns = useMemo(() => given.some(c => c.sticky) ? given : given.map((c, i) => i ? c : { ...c, sticky: true }), [given]);
   const sorted = useMemo(() => {
     const column = columns.find(c => c.key === sort?.key);
     if (!sort || !column?.sort) return rows;
@@ -45,11 +47,13 @@ export function DataTable<T>({ columns, rows, rowKey, emptyMessage = 'No records
       const active = sort?.key === column.key;
       return <th key={column.key} scope="col" className={cellClass(column)} style={cellStyle(column)} aria-sort={active ? (sort!.dir === 1 ? 'ascending' : 'descending') : undefined}>{column.sort ? <button type="button" onClick={() => toggle(column.key)}>{t(column.title)}{active ? (sort!.dir === 1 ? <ArrowUp size={12}/> : <ArrowDown size={12}/>) : <ChevronsUpDown size={12} opacity={.5}/>}</button> : t(column.title)}</th>;
     })}</tr></thead><tbody>{shown.length ? shown.map(row => <tr key={rowKey(row)} aria-selected={selection?.selected.has(rowKey(row)) || undefined}>{selection && <td><input type="checkbox" aria-label={t('Select row')} checked={selection.selected.has(rowKey(row))} onChange={() => toggleRow(rowKey(row))}/></td>}{columns.map(column => <td key={column.key} className={cellClass(column)} style={cellStyle(column)}>{column.render(row)}</td>)}</tr>) : <tr><td className="empty" colSpan={columns.length + (selection ? 1 : 0)}>{t(emptyMessage)}</td></tr>}</tbody></table></div>
-    {sorted.length > 10 && <div className="table-footer">
+    {sorted.length > 0 && <div className="table-footer">
       <span>{t('Showing {a}–{b} of {n}', { a: from, b: to, n: sorted.length })}</span>
+      {sorted.length > 10 && <>
       <div className="seg" role="group" aria-label={t('Row density')}><button type="button" aria-pressed={!compact} onClick={() => density(false)}>{t('Comfortable')}</button><button type="button" aria-pressed={compact} onClick={() => density(true)}>{t('Compact')}</button></div>
       <label className="pager-size"><span>{t('Rows per page')}</span><select value={size} onChange={e => resize(Number(e.target.value))}>{sizes.map(n => <option key={n} value={n}>{n}</option>)}</select></label>
       <div className="pager"><button type="button" aria-label={t('Previous page')} disabled={at === 0} onClick={() => setPage(at - 1)}><ChevronLeft size={15}/></button><span>{t('Page {a} of {b}', { a: at + 1, b: pages })}</span><button type="button" aria-label={t('Next page')} disabled={at >= pages - 1} onClick={() => setPage(at + 1)}><ChevronRight size={15}/></button></div>
+      </>}
     </div>}
   </div>;
 }

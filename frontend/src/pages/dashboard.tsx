@@ -57,7 +57,7 @@ export function Dashboard() {
       </div>
       <div className="hero-stats">
         <div className="ring" role="img" aria-label={t('{a}% of units delivered', { a: pct(delivered, ordered) })}><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" className="ring-bg"/><circle cx="60" cy="60" r="50" className="ring-fg" strokeDasharray={`${(pct(delivered, ordered) / 100) * 314} 314`}/></svg><div><strong>{pct(delivered, ordered)}%</strong><small>{t('delivered')}</small></div></div>
-        <ul className="health-list">{([['On track', onTrack.length, '#bbf7d0'], ['At risk', atRisk.length, '#fde68a'], ['Overdue', overdue.length, '#fecaca']] as [string, number, string][]).map(([label, count, color]) => <li key={label}><i style={{ background: color }}/><strong>{count}</strong><span>{t(label)}</span></li>)}</ul>
+        <ul className="health-list">{([['On track', onTrack.length, '#16a34a'], ['At risk', atRisk.length, '#f59e0b'], ['Overdue', overdue.length, '#ef4444']] as [string, number, string][]).map(([label, count, color]) => <li key={label}><i style={{ background: color }}/><strong>{count}</strong><span>{t(label)}</span></li>)}</ul>
       </div>
     </section>
     {pendingLists.length > 0 && <Link className="dash-banner" to="/shipments"><ClipboardCheck size={18}/><span>{t('{n} loading lists are waiting for controller approval.', { n: pendingLists.length })}</span><b>{t('Review now')} <ArrowRight size={14}/></b></Link>}

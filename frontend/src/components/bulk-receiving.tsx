@@ -37,8 +37,8 @@ export function BulkReceiving({ products, close }: { products: Product[]; close:
       <Button onClick={close}>{t('Done')}</Button>
     </div> : <form className="op-form" onSubmit={submit}>
       <div className="info-banner" role="note">{t('One document and one set of photos are used for every selected product. Each product is received for the quantity still on the way to India.')}</div>
-      <div className="table-wrap" style={{ maxHeight: 220 }}><table className="data-table"><thead><tr>{['Product', 'PI', 'On the way'].map(h => <th key={h}>{t(h)}</th>)}</tr></thead>
-        <tbody>{rows.map(({ p, quantity }) => <tr key={p.id}><td>{p.name}</td><td>{p.pi}</td><td>{p.closed ? <span className="muted">{t('Closed')}</span> : quantity > 0 ? `${quantity} ${p.unit}` : <span className="muted">{t('Nothing on the way')}</span>}</td></tr>)}</tbody></table></div>
+      <div className="table-wrap" style={{ maxHeight: 220 }}><table className="data-table"><thead><tr>{['Product', 'PI', 'On the way'].map(h => <th key={h} className={['On the way'].includes(h) ? 'num' : undefined}>{t(h)}</th>)}</tr></thead>
+        <tbody>{rows.map(({ p, quantity }) => <tr key={p.id}><td>{p.name}</td><td>{p.pi}</td><td className="num">{p.closed ? <span className="muted">{t('Closed')}</span> : quantity > 0 ? `${quantity} ${p.unit}` : <span className="muted">{t('Nothing on the way')}</span>}</td></tr>)}</tbody></table></div>
       <div className="form-grid">
         <Field label={t('Document reference')}><input name="document" required maxLength={200} placeholder={t('Receipt or packing list number')}/></Field>
         <Field label={t('Shipment')}><input name="shipment" maxLength={100} defaultValue={common(products.map(p => p.shipment))}/></Field>
