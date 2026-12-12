@@ -46,7 +46,7 @@ workspaceRouter.post('/shipments', async (req, res) => {
 });
 
 const newProduct = (id: string, f: Record<string, string>, quantity: number, required: string, unit = 'pcs'): Product => ({ id, pi: f.pi, order: f.order, customer: f.customer, vendor: f.vendor, name: f.name, specs: f.specs, dimensions: f.dimensions, category: f.category, subcategory: f.subcategory, quantity, unit, authorization: 'Not Reviewed', production: 'Not Started', required, originalRequired: required, expectedCompletion: '', instructionDate: '', ackDate: '', startDate: '', completionDate: '', china: 0, loaded: 0, india: 0, delivered: 0, calledOut: 0, owner: 'India Controller', nextAction: 'Finalise measurement', deadline: today(), shipment: '', container: '', notes: '', issues: [], calloutDate: '', vendorCommitDate: '', quarantined: 0, closed: '', closedBy: '', closedReason: '', measurementDate: '', hold: '', holdAt: '', holdBy: '', destination: '' });
-const productFields = (body: Record<string, unknown>) => Object.fromEntries(['pi', 'order', 'customer', 'vendor', 'name', 'specs', 'dimensions', 'category', 'subcategory'].map(key => [key, text(body[key], 200)]));
+const productFields = (body: Record<string, unknown>) => Object.fromEntries(['pi', 'order', 'customer', 'vendor', 'name', 'specs', 'dimensions', 'category', 'subcategory'].map(key => [key, text(body[key], key === 'specs' ? 1000 : 200)]));
 
 workspaceRouter.post('/products', async (req, res) => {
   requirePermission(req, 'product.create');
@@ -148,7 +148,7 @@ workspaceRouter.post('/products/:id/details', async (req, res) => {
   must(!p.closed, 'This product line is closed. Ask Management to reopen it first.');
   const actor = actorOf(req, req.body.actor), notes = text(req.body.notes);
   must(actor && notes, 'Your name and an update note are required.');
-  const fields = Object.fromEntries(['vendor', 'name', 'specs', 'dimensions'].map(key => [key, text(req.body[key], 200)]));
+  const fields = Object.fromEntries(['vendor', 'name', 'specs', 'dimensions'].map(key => [key, text(req.body[key], key === 'specs' ? 1000 : 200)]));
   must(fields.vendor && fields.name, 'Product name and vendor are required.');
   const photos = req.body.photos;
   must(Array.isArray(photos) && photos.length <= 8 && photos.every(v => typeof v === 'string' && evidencePathPattern.test(v)) && new Set(photos).size === photos.length, 'Attach up to 8 photos uploaded through the app.');

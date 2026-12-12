@@ -6,9 +6,11 @@ import { Button } from '@/components/ui/button';
 import { ActorField, useRequestId } from '@/components/form-helpers';
 import { useI18n } from '@/lib/i18n';
 import { cropPictures, guessCategory, parsePiPages, readImages, readPdf, renderPdfPages, type PiResult } from '@/lib/pi-parser';
+import { readPiSheet } from '@/lib/pi-excel-file';
 import { request, type Product } from '@/services/workspace-api';
 
 interface Line { key: number; vendor: string; name: string; dimensions: string; specs: string; quantity: number; unit: string; lead: string; photo: string; required: string }
+const isSheet = (f: File) => /\.(xlsx|xlsm|csv|tsv)$/i.test(f.name) || f.type.includes('spreadsheetml') || f.type === 'text/csv';
 const cell = 'w-full min-w-0 rounded-md border border-[var(--border)] bg-white px-2 py-1 text-sm';
 
 /** Upload a PI PDF: every product row in it becomes an editable line, then all lines are created in one go. */
@@ -22,17 +24,19 @@ export function ImportPi({ close, onCreated }: { close: () => void; /** Receives
   /** A text PDF is read right in the browser. Photos and scanned PDFs are read by the AI (OpenAI key needed). */
   async function pick(files: File[]) {
     if (!files.length) return;
-    if (files.filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)).length > 1) { setError('Choose either one PDF or photos, not both.'); return; } setError(''); setLines([]); setAllDate(''); setFileName(files.length > 1 ? `${files.length} files` : files[0].name); setReading(true);
+    if (files.filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || isSheet(f)).length > 1 || (files.some(isSheet) && files.length > 1)) { setError('Choose one Excel file, one PDF, or photos, not a mix.'); return; } setError(''); setLines([]); setAllDate(''); setFileName(files.length > 1 ? `${files.length} files` : files[0].name); setReading(true);
     try {
-      const pdf = files.find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)), photos = files.filter(f => f !== pdf);
-      if (pdf && photos.length) throw new Error('Choose either one PDF or photos, not both.');
-      let result: PiResult | undefined, source: { pdf: File } | { images: string[] } | undefined;
-      if (pdf) { result = parsePiPages(await readPdf(pdf)); source = { pdf }; if (!result.rows.length) { const images = await renderPdfPages(pdf); result = await request<PiResult>('/assistant/extract-pi', { images }); source = { images }; } }
+      const sheet = files.find(isSheet), pdf = files.find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)), photos = files.filter(f => f !== pdf && f !== sheet);
+      if ((pdf || sheet) && photos.length) throw new Error('Choose one Excel file, one PDF, or photos, not a mix.');
+      let result: PiResult | undefined, source: { pdf: File } | { images: string[] } | undefined, pictures: string[] | undefined;
+      if (sheet) { ({ result, pictures } = await readPiSheet(sheet)); }
+      else if (pdf) { result = parsePiPages(await readPdf(pdf)); source = { pdf }; if (!result.rows.length) { const images = await renderPdfPages(pdf); result = await request<PiResult>('/assistant/extract-pi', { images }); source = { images }; } }
       else { if (photos.length > 6) throw new Error('Send 1 to 6 images (JPG, PNG or WebP).'); const images = await readImages(photos); result = await request<PiResult>('/assistant/extract-pi', { images }); source = { images }; }
       if (!result.rows.length) throw new Error('No product rows were found in this file. Check that the Description and Qty columns are visible.');
       if (result.customer) setCustomer(c => c || result.customer);
-      const pictures = await cropPictures(result.rows, source); // the product photos printed in the PI
-      setLines(result.rows.map((r, i) => ({ key: i, photo: pictures[i], vendor: r.vendor, name: [r.description, r.code || (r.description && r.material)].filter(Boolean).join(' ').slice(0, 200), dimensions: r.size.slice(0, 200), specs: [r.material, r.colour, r.remark].filter(Boolean).join(', ').slice(0, 200), quantity: r.quantity, unit: r.unit || 'pcs', lead: guessCategory(r.description, leads, fallback), required: '' })));
+      pictures ||= await cropPictures(result.rows, source!); // the product photos printed in the PI
+      const found = pictures;
+      setLines(result.rows.map((r, i) => ({ key: i, photo: found[i], vendor: r.vendor, name: [r.description, r.code || (r.description && r.material)].filter(Boolean).join(' ').slice(0, 200), dimensions: r.size.slice(0, 200), specs: [r.material, r.colour, r.remark].filter(Boolean).join(', ').slice(0, 1000), quantity: r.quantity, unit: r.unit || 'pcs', lead: guessCategory(r.description, leads, fallback), required: '' })));
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to read this file.'); } finally { setReading(false); }
   }
   /** A date typed on one row fills the other rows of the same vendor that have no date of their own (or still hold this row's previous date). */
@@ -71,7 +75,7 @@ export function ImportPi({ close, onCreated }: { close: () => void; /** Receives
   return <dialog className="op-dialog" style={{ width: 'min(1180px, 96vw)', maxWidth: '96vw' }} ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
     <div className="dialog-heading"><div><span className="eyebrow">{t('IMPORT PI')}</span><h2>{t('Create product lines from a PI')}</h2></div><Button variant="ghost" size="icon" onClick={close} aria-label={t('Close import')}><X size={20}/></Button></div>
     <form className="op-form" onSubmit={submit} noValidate>
-      <Field label={t('PI file (PDF or photos)')}><input type="file" multiple accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" onChange={e => pick([...(e.target.files || [])])}/></Field><p className="muted">{t('A text PDF is read instantly. Photos and scanned PDFs are read by AI and need the OpenAI key.')}</p>
+      <Field label={t('PI file (Excel, PDF or photos)')}><input type="file" multiple accept=".xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/pdf,.pdf,image/jpeg,image/png,image/webp" onChange={e => pick([...(e.target.files || [])])}/></Field><p className="muted">{t('Excel and text PDFs are read instantly, with their photos. Photos and scanned PDFs are read by AI and need the OpenAI key.')}</p>
       {reading && <p className="muted">{t('Reading the file…')}</p>}
       {lines.length > 0 && <>
         <p className="muted">{t('{n} rows found in {file}. Check every row, fix anything that is wrong, and remove rows you do not need.', { n: lines.length, file: fileName })}</p><p className="muted">{t('Enter the delivery date for each row, or set one date for all rows above. A date set on one row fills the other rows of the same vendor that have no date yet.')}</p>
@@ -88,7 +92,7 @@ export function ImportPi({ close, onCreated }: { close: () => void; /** Receives
             <td><input className={cell} value={l.vendor} onChange={e => edit(l.key, { vendor: e.target.value })} required maxLength={200} style={{ minWidth: 110 }}/></td>
             <td><input className={cell} value={l.name} onChange={e => edit(l.key, { name: e.target.value })} required maxLength={200} style={{ minWidth: 240 }}/></td>
             <td><input className={cell} value={l.dimensions} onChange={e => edit(l.key, { dimensions: e.target.value })} maxLength={200} style={{ minWidth: 200 }}/></td>
-            <td><input className={cell} value={l.specs} onChange={e => edit(l.key, { specs: e.target.value })} maxLength={200} style={{ minWidth: 230 }}/></td>
+            <td><input className={cell} value={l.specs} onChange={e => edit(l.key, { specs: e.target.value })} maxLength={1000} style={{ minWidth: 230 }}/></td>
             <td><input className={cell} type="number" min="1" max="1000000" step="1" value={l.quantity} onChange={e => edit(l.key, { quantity: Number(e.target.value) })} required style={{ width: 70, ...(l.quantity >= 1 && l.quantity <= 1000000 ? {} : { borderColor: '#ef4444', background: '#ffe6e6' }) }}/></td>
             <td><input className={cell} value={l.unit} onChange={e => edit(l.key, { unit: e.target.value })} required maxLength={20} style={{ width: 70 }}/></td>
             <td><input className={cell} type="date" value={l.required} onChange={e => setDate(l.key, e.target.value)} required style={{ minWidth: 140 }}/></td>

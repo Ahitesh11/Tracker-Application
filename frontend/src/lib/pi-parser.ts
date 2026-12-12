@@ -367,7 +367,7 @@ export async function readPdf(file: File): Promise<PiPage[]> {
 }
 
 /** Shrinks a canvas to a JPEG data URL of at most `limit` characters (the server accepts about 4 MB per request). */
-function jpeg(source: CanvasImageSource, width: number, height: number, limit: number) {
+export function jpeg(source: CanvasImageSource, width: number, height: number, limit: number) {
   for (const [side, quality] of [[1800, 0.85], [1500, 0.75], [1200, 0.7], [1000, 0.6]] as const) {
     const scale = Math.min(1, side / Math.max(width, height)), canvas = document.createElement('canvas');
     canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
