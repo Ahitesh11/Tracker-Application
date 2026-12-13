@@ -1388,5 +1388,20 @@
   "The stickers could not be created.": "无法生成标签。",
   "Print": "打印",
   "Print at “Actual size” (100%) so the stickers match the sheet.": "请按“实际大小”（100%）打印，以便与标签纸对齐。",
-  "Preview of the first sheet": "首页预览"
+  "Preview of the first sheet": "首页预览",
+  "For an error-free import, fill your data in the standard template.": "为避免导入错误，请将数据填入标准模板。",
+  "Download Excel template": "下载 Excel 模板",
+  "These columns are not imported: {columns}": "以下列不会导入：{columns}",
+  "These delivery dates could not be read, enter them below: {dates}": "以下交货日期无法识别，请在下方填写：{dates}",
+  "The file has more than one PI number: {values}. Import one PI at a time.": "文件中有多个 PI 编号：{values}。请每次只导入一个 PI。",
+  "The file has more than one Order reference: {values}. Import one PI at a time.": "文件中有多个订单编号：{values}。请每次只导入一个 PI。",
+  "The file has more than one Customer name: {values}. Import one PI at a time.": "文件中有多个客户名称：{values}。请每次只导入一个 PI。",
+  "The file has {n} rows. One import takes at most 200; split the file.": "文件有 {n} 行。每次最多导入 200 行，请拆分文件。",
+  "These categories do not exist, check the category of those rows: {values}": "以下类别不存在，请检查这些行的类别：{values}",
+  "No product rows were found in this file. It needs a Product Name (or Description) column, a Qty column and at least one more, such as Vendor. The template below has all of them.": "文件中未找到产品行。需要“Product Name（或 Description）”列、“Qty”列以及至少另一列（如 Vendor）。下方模板包含所有这些列。",
+  "Add row": "添加行",
+  "Add photo": "添加照片",
+  "Change photo": "更换照片",
+  "Unable to read this photo. Use a JPG, PNG or WebP image.": "无法读取此照片。请使用 JPG、PNG 或 WebP 图片。",
+  "{n} rows found in {file}. Check every row, fix anything that is wrong, and add or remove rows as needed.": "在 {file} 中找到 {n} 行。请逐行核对，更正错误，并按需添加或删除行。"
 }

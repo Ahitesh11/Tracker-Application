@@ -115,10 +115,10 @@ export async function readPiSheet(file: File): Promise<{ result: PiResult; pictu
     try { zip = unzipSync(data, { filter: f => { present.add(f.name); return !isMedia(f.name); } }); } catch { throw new Error('This file is not a valid Excel (.xlsx) file.'); }
     sheets = readWorkbook(zip).sheets;
   }
-  const { rows, customer } = parseExcelSheets(sheets), cache = new Map<string, string>(), pictures: string[] = [];
+  const { rows, ...found } = parseExcelSheets(sheets), cache = new Map<string, string>(), pictures: string[] = [];
   for (const r of rows) { // one picture at a time, so a workbook with hundreds of large photos stays within memory
     if (r.imageKey && !cache.has(r.imageKey)) cache.set(r.imageKey, await toPhoto(data, r.imageKey));
     pictures.push(r.imageKey ? cache.get(r.imageKey) || '' : '');
   }
-  return { result: { rows: rows.map(({ imageKey, ...row }) => row), customer, pages: sheets.length }, pictures };
+  return { result: { ...found, rows: rows.map(({ imageKey, ...row }) => row), pages: sheets.length }, pictures };
 }
