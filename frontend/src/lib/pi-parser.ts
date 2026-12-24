@@ -5,8 +5,8 @@ export interface PagePicture { x: number; y: number; w: number; h: number }
 export interface PiPage { height: number; items: TextItem[]; width?: number; pictures?: PagePicture[]; cells?: PagePicture[] }
 /** Where a row's product photo sits: 0-based page and [left, top, width, height] as fractions of that page. */
 export interface PiPicture { page: number; box: [number, number, number, number] }
-export interface PiRow { vendor: string; code: string; description: string; size: string; material: string; colour: string; unit: string; quantity: number; picture?: PiPicture; remark?: string }
-export interface PiResult { rows: PiRow[]; customer: string; pages: number }
+export interface PiRow { vendor: string; code: string; description: string; size: string; material: string; colour: string; unit: string; quantity: number; picture?: PiPicture; remark?: string; required?: string; category?: string }
+export interface PiResult { rows: PiRow[]; customer: string; pages: number; pi?: string; order?: string; warnings?: { text: string; params?: Record<string, string | number> }[] }
 
 type Column = 'vendor' | 'model' | 'desc' | 'size' | 'material' | 'colour' | 'unit' | 'qty';
 const headerWords: [Column, RegExp][] = [
@@ -403,6 +403,14 @@ export function guessCategory(description: string, leads: { category: string; su
   const words = (value: string) => value.toLowerCase().split(/[^a-z]+/).filter(w => w.length > 2 && w !== 'dining' && w !== 'default').map(w => w.replace(/s$/, ''));
   const scored = leads.filter(l => l.category === 'Furniture').map(l => ({ key: `${l.category}|${l.subcategory}`, score: words(l.subcategory).filter(w => text.includes(w)).length })).filter(l => l.score > 0).sort((a, b) => b.score - a.score);
   return scored[0]?.key || fallback;
+}
+
+/** The lead-time category written in an import file ("Furniture / Sofa" or just "Sofa"), '' when it matches none. */
+export function matchCategory(text: string, leads: { category: string; subcategory: string }[]) {
+  const squash = (value: string) => value.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, ''), wanted = squash(text);
+  if (!wanted) return '';
+  const found = leads.find(l => squash(l.category + l.subcategory) === wanted) || leads.find(l => squash(l.subcategory) === wanted);
+  return found ? `${found.category}|${found.subcategory}` : '';
 }
 
 /** Draws one PDF page as a canvas (2x) so product photos can be cut out of it. */

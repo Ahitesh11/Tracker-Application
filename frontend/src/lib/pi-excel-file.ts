@@ -2,6 +2,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { jpeg, type PiResult } from '@/lib/pi-parser';
 import { parseExcelSheets, type ExcelImage, type ExcelSheet } from '@/lib/pi-excel';
 import { readCsv } from '@/lib/loading-list-file';
+import { isXls, readXls } from '@/lib/xls-reader';
 
 type Zip = Record<string, Uint8Array>;
 /** Names of every file in the zip. Pictures are not unpacked up front: a 150 MB workbook would fill the browser's memory. */
@@ -115,10 +116,24 @@ export async function readPiSheet(file: File): Promise<{ result: PiResult; pictu
     try { zip = unzipSync(data, { filter: f => { present.add(f.name); return !isMedia(f.name); } }); } catch { throw new Error('This file is not a valid Excel (.xlsx) file.'); }
     sheets = readWorkbook(zip).sheets;
   }
-  const { rows, customer } = parseExcelSheets(sheets), cache = new Map<string, string>(), pictures: string[] = [];
+  const { rows, ...found } = parseExcelSheets(sheets), cache = new Map<string, string>(), pictures: string[] = [];
   for (const r of rows) { // one picture at a time, so a workbook with hundreds of large photos stays within memory
     if (r.imageKey && !cache.has(r.imageKey)) cache.set(r.imageKey, await toPhoto(data, r.imageKey));
     pictures.push(r.imageKey ? cache.get(r.imageKey) || '' : '');
   }
-  return { result: { rows: rows.map(({ imageKey, ...row }) => row), customer, pages: sheets.length }, pictures };
+  return { result: { ...found, rows: rows.map(({ imageKey, ...row }) => row), pages: sheets.length }, pictures };
+}
+
+/**
+ * Opens an Excel or CSV file as plain sheets (cells, merged ranges, picture positions) without deciding what any column means.
+ * `photo` unpacks one picture on demand, so a workbook with hundreds of large photos stays within memory.
+ */
+export async function openPiWorkbook(file: File): Promise<{ sheets: ExcelSheet[]; photo: (key: string) => Promise<string> }> {
+  if (/\.(csv|tsv|txt)$/i.test(file.name)) return { sheets: [{ name: file.name, cells: readCsv(await file.text()), merges: [], images: [] }], photo: async () => '' };
+  const data = new Uint8Array(await file.arrayBuffer()); present = new Set();
+  if (isXls(data)) return { sheets: readXls(data), photo: async () => '' }; // old .xls: cells and merged ranges (pictures inside .xls files are not read)
+  let zip: Zip;
+  try { zip = unzipSync(data, { filter: f => { present.add(f.name); return !isMedia(f.name); } }); } catch { throw new Error('This file is not a valid Excel (.xlsx) file.'); }
+  const cache = new Map<string, string>();
+  return { sheets: readWorkbook(zip).sheets, photo: async key => { if (!cache.has(key)) cache.set(key, await toPhoto(data, key)); return cache.get(key)!; } };
 }

@@ -1,5 +1,5 @@
 export interface Product {
-  photos?: string[]; hold?: string; holdAt?: string; holdBy?: string; destination?: string;
+  photos?: string[]; /** Set by a PI import: the file, the unmapped source cells and the fields a person verified. */ source?: { file: string; sheet: string; row: number; extra: Record<string, string>; verified: string[]; importedAt: string }; hold?: string; holdAt?: string; holdBy?: string; destination?: string;
   id: string; pi: string; order: string; customer: string; vendor: string; name: string; specs: string; dimensions: string;
   category: string; subcategory: string; quantity: number; unit: string; authorization: string; production: string;
   required: string; originalRequired: string; expectedCompletion: string; instructionDate: string; ackDate: string; startDate: string; completionDate: string;
