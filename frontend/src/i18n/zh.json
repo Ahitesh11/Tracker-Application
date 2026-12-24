@@ -1483,6 +1483,7 @@
   "No unit column in the file": "文件中没有单位列",
   "Unit is empty in the file": "文件中单位为空",
   "Date could not be read: “{text}”": "无法读取日期：“{text}”",
+  "“{text}” is a date in the past; check it is the delivery date": "“{text}”是过去的日期，请确认它是交货日期",
   "“{text}” could be day/month or month/day; read as day first": "“{text}”可能是日/月或月/日；已按先日后月读取",
   "No delivery date column in the file": "文件中没有交货日期列",
   "Date is empty in the file": "文件中日期为空",

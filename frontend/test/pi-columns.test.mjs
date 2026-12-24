@@ -131,3 +131,23 @@ test('PI number, order and buyer are found in free text, also when they share on
   const [t] = read(s), d = documentFields(s, t);
   assert.deepEqual([d.pi, d.order, d.customer], ['PI-TEXT-9', 'PO-5521', 'Kapoor Interiors']);
 });
+
+test('a weak guess of one column never takes a field from the column that fits it; a loading date is not the delivery date', () => {
+  const head = ['Aman', 'Item', 'Description', 'Qty', 'Remark', 'Remark', 'LOADED DATE', 'Delivery'];
+  const row = (vendor, name, qty, date, delivery) => [vendor, name, 'Chair ' + name, qty, 'check', 'qty wrong', date, delivery];
+  const s = sheet([head, row('ACME 工厂', 'A1', '4', '2027-02-01', '2027-03-01'), row('', 'A2', '2', '2027-02-02', '2027-03-02'), row('', 'A3', '8', '2027-02-02', '2027-03-02'), row('Beta Wood', 'B1', '1', '2027-02-03', '2027-03-03')], [[1, 0, 3, 0]]);
+  const [t] = read(s);
+  const by = i => t.columns.find(c => c.index === i).field;
+  assert.equal(by(0), 'vendor'); // the merged names, not the repeated "qty wrong" note
+  assert.equal(by(5), 'none'); assert.equal(by(6), 'none'); // loading date stays source data
+  assert.equal(by(7), 'required');
+  const rows = extractRows(s, t);
+  assert.equal(rows[0].values.required, '2027-03-01'); assert.equal(rows[0].extra['LOADED DATE'], '2027-02-01');
+});
+
+test('a delivery date in the past is flagged for a check, not changed', () => {
+  const s = sheet([['Item', 'Description', 'Qty', 'Delivery date'], ['A1', 'Chair oak', '4', '2020-01-05'], ['A2', 'Table oak', '2', '2090-01-05'], ['A3', 'Bed oak', '1', '2090-01-06']]);
+  const rows = extractRows(s, read(s)[0]);
+  assert.equal(rows[0].values.required, '2020-01-05'); assert.equal(rows[0].flags.required.level, 'uncertain');
+  assert.equal(rows[1].flags.required, undefined);
+});

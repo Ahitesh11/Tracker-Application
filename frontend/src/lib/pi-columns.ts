@@ -50,6 +50,8 @@ const hints: [ImportField, RegExp][] = [
 /** Columns that are about money, weight or packing are never product fields, and the serial number is not either. */
 const notProduct = /price|amount|\brate\b|\bcost\b|\bvalue\b|单价|金额|总价|价格|कीमत|precio|preis|\bfob\b|\bcif\b|usd|rmb|weight|\bgw\b|\bnw\b|\bcbm\b|volume|carton|packing|净重|毛重|体积|装箱|hs\s*code|^((s|sr|sl)\.?\s*no\.?|no\.?|#|序号|क्र\.?\s*सं\.?)$/i;
 
+/** A date that belongs to another event (loading, order, payment...) is not the delivery date, whatever the cells look like. */
+const otherDate = /(load(ed|ing)?|receiv(ed|ing)?|order(ed)?|invoice|\bpi\b|issu(e|ed)|creat(e|ed)|payment|paid|arriv(al|ed)|book(ing|ed)?|pack(ing|ed)?|inspect(ion)?|sample|production|start(ed)?|sign(ed)?|装柜|装货|下单|收货|付款|开工|开始)\s*(date|day|日期|时间)|装柜日期|下单日期|付款日期|装柜时间/i;
 const numberish = (t: string) => /^-?[\d,]+(\.\d+)?%?$/.test(t);
 const labelLike = (t: string) => Boolean(t) && !numberish(t) && t.length <= 60 && !dateOf(t);
 const keywordHit = (heading: string) => Boolean(heading) && !notProduct.test(heading) && hints.some(([, re]) => re.test(heading));
@@ -133,7 +135,7 @@ function fromContent(values: string[], pictureColumn: boolean, merged: boolean):
   const texts = values.filter(v => !numberish(v)), distinct = new Set(texts.map(v => v.toLowerCase())).size;
   if (texts.length < values.length * 0.7) return undefined;
   const avg = texts.reduce((n, v) => n + v.length, 0) / texts.length;
-  if (merged || distinct <= texts.length * 0.5) return { field: 'vendor', confidence: 0.35 };
+  if (distinct > 1 && (merged || distinct <= texts.length * 0.5)) return { field: 'vendor', confidence: 0.35 }; // the same words on every row are a note, not a vendor
   if (avg >= 18) return { field: 'description', confidence: 0.4 };
   if (/\d/.test(texts.join('')) && distinct >= texts.length * 0.7) return { field: 'code', confidence: 0.4 };
   return undefined;
@@ -145,20 +147,20 @@ export function classify(table: DetectedTable, sheet: ExcelSheet, memory: Import
   const options = table.columns.map(col => {
     const list: { field: ImportField; confidence: number; basis: Basis }[] = [], nh = normHeader(col.heading), learned = nh ? memory.columns[nh] : undefined;
     if (learned && (learned.field === 'none' || fieldList.includes(learned.field as ImportField))) list.push({ field: learned.field as ImportField, confidence: learned.count > 1 ? 0.97 : 0.93, basis: 'learned' });
-    if (col.heading && notProduct.test(col.heading)) list.push({ field: 'none', confidence: 0.9, basis: 'heading' });
+    if (col.heading && (notProduct.test(col.heading) || (otherDate.test(col.heading) && !/(deliver|required|交货|交期)/i.test(col.heading)))) list.push({ field: 'none', confidence: 0.9, basis: 'heading' });
     else { const hit = hints.find(([, re]) => re.test(col.heading)); if (hit) list.push({ field: hit[0], confidence: 0.85, basis: 'heading' }); }
     const values = table.dataRows.map(r => read.at(r, col.index)).filter(Boolean), pictured = sheet.images.some(i => i.col === col.index && rows.has(i.row));
     const merged = sheet.merges.some(m => col.index >= m[1] && col.index <= m[3] && m[2] > m[0] && table.dataRows.includes(m[0]));
-    const guess = fromContent(values, pictured, merged);
+    const guess = list.some(o => o.basis === 'heading') ? undefined : fromContent(values, pictured, merged); // a heading that names the field is not second-guessed from the cells
     if (guess) list.push({ ...guess, basis: 'content' });
     return list.sort((a, b) => b.confidence - a.confidence);
   });
-  // one column per field: the surest column keeps it, the others take their next choice or become source data
-  const taken = new Map<ImportField, number>(), chosen: ({ field: ImportField; confidence: number; basis: Basis } | undefined)[] = table.columns.map(() => undefined);
-  const order = table.columns.map((_, i) => i).sort((a, b) => (options[b][0]?.confidence ?? 0) - (options[a][0]?.confidence ?? 0) || a - b);
-  for (const i of order) {
-    const pick = options[i].find(o => o.field === 'none' || !taken.has(o.field));
-    if (pick) { chosen[i] = pick; if (pick.field !== 'none') taken.set(pick.field, i); }
+  // one column per field: every (column, field) choice competes on confidence, so a column's weak fallback guess never takes a field from a column that fits it better
+  const taken = new Set<ImportField>(), chosen: ({ field: ImportField; confidence: number; basis: Basis } | undefined)[] = table.columns.map(() => undefined);
+  const bids = options.flatMap((list, i) => list.map(o => ({ i, o }))).sort((a, b) => b.o.confidence - a.o.confidence || a.i - b.i);
+  for (const { i, o } of bids) {
+    if (chosen[i] || (o.field !== 'none' && taken.has(o.field))) continue;
+    chosen[i] = o; if (o.field !== 'none') taken.add(o.field);
   }
   return { ...table, columns: table.columns.map((col, i) => ({ ...col, field: chosen[i]?.field ?? 'none', confidence: chosen[i]?.confidence ?? 0, basis: chosen[i]?.basis ?? 'none' })) };
 }
@@ -228,6 +230,7 @@ export function extractRows(sheet: ExcelSheet, table: DetectedTable): SourceRow[
     if (dateText && !required) flags.required = { level: 'missing', reason: 'Date could not be read: “{text}”', params: { text: dateText.slice(0, 40) } };
     else if (required) {
       values.required = required;
+      if (required < new Date().toISOString().slice(0, 10)) flags.required = { level: 'uncertain', reason: '“{text}” is a date in the past; check it is the delivery date', params: { text: dateText.slice(0, 40) } };
       const m = /^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}$/.exec(dateText);
       if (m && Number(m[1]) <= 12 && Number(m[2]) <= 12 && m[1] !== m[2]) flags.required = { level: 'uncertain', reason: '“{text}” could be day/month or month/day; read as day first', params: { text: dateText } };
     } else flags.required = { level: 'missing', reason: col.required === undefined ? 'No delivery date column in the file' : 'Date is empty in the file' };

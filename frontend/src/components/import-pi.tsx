@@ -102,7 +102,13 @@ export function ImportPi({ close, onCreated }: { close: () => void; /** Receives
   useEffect(() => {
     if (!book) return; let alive = true;
     const keys = [...new Set(sheetRows.map(r => r.imageKey).filter((k): k is string => Boolean(k)))].filter(k => !(k in photos));
-    void (async () => { for (const key of keys) { const url = await book.photo(key).catch(() => ''); if (!alive) return; setPhotos(p => ({ ...p, [key]: url })); } })();
+    // handed to the table in batches: one re-render per picture would redraw hundreds of rows hundreds of times
+    void (async () => {
+      let batch: Record<string, string> = {}, last = Date.now();
+      const flush = () => { const send = batch; batch = {}; last = Date.now(); if (Object.keys(send).length) setPhotos(p => ({ ...p, ...send })); };
+      for (const key of keys) { const url = await book.photo(key).catch(() => ''); if (!alive) return; batch[key] = url; if (Date.now() - last > 400) flush(); }
+      if (alive) flush();
+    })();
     return () => { alive = false; };
   }, [book, sheetRows]); // eslint-disable-line react-hooks/exhaustive-deps
   // the original document of a PDF or photo is drawn when the person wants to see it
