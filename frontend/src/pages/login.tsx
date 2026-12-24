@@ -32,10 +32,10 @@ export function Login() {
           <label className="login-remember"><input type="checkbox" name="remember" defaultChecked={Boolean(saved)}/><span>{t('Remember my username on this device')}</span></label>
           {error && <div className="error-banner" role="alert">{t(error)}</div>}
           <Button type="submit" disabled={busy}><LogIn size={16}/>{busy ? t('Signing in…') : t('Sign in')}</Button>
-          <small className="login-help">{t('')}</small>
+          <small className="login-help"/>
         </form>
           : <><p className="muted">{t('Sign-in is not turned on yet. Set APP_USERS on the backend to give each team member a role.')}</p><Link className="preview-link" to="/">{t('Open your workspace')} <ArrowRight size={16}/></Link></>}
       </div>
-      <p className="login-tagline">{t('')}</p>
+      <p className="login-tagline"/>
   </main>;
 }

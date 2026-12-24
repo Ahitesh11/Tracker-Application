@@ -35,12 +35,12 @@ const words: [Kind, RegExp][] = [
 ];
 /** Money columns are never product data ("Unit Price" is not the unit). */
 const money = /price|amount|\brate\b|\bcost\b|\bvalue\b|单价|金额/i;
-const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
+export const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
 const kindOf = (text: string) => { const t = squash(text).replace(/\s*\*+$/, ''); return t && !money.test(t) ? words.find(([, re]) => re.test(t))?.[0] : undefined; };
-const total = /^(total|tatol|grand\s*total)\b|^(合计|总计|共计)/i;
+export const total = /^(total|tatol|grand\s*total)\b|^(合计|总计|共计)/i;
 
 /** The text a cell shows: a vertically merged cell shows its text on every row it covers; a horizontally merged one only in its first column. */
-function reader(sheet: ExcelSheet) {
+export function reader(sheet: ExcelSheet) {
   const merged = new Map<string, [number, number, number, number]>();
   for (const m of sheet.merges) for (let r = m[0]; r <= m[2]; r++) for (let c = m[1]; c <= m[3]; c++) if (r !== m[0] || c !== m[1]) merged.set(`${r},${c}`, m);
   const own = (r: number, c: number) => sheet.cells[r]?.[c] ?? '';
@@ -76,7 +76,7 @@ function findHeader(sheet: ExcelSheet, read: ReturnType<typeof reader>): Header 
   return undefined;
 }
 
-function quantityOf(text: string) {
+export function quantityOf(text: string) {
   const clean = text.replace(/(\d),(?=(\d{2},)*\d{3}\b)/g, '$1').trim(); // "1,000" and "1,00,000" are one number
   const parts = clean.match(/\d+(?:\.\d+)?/g) || [];
   if (!parts.length || clean.startsWith('-')) return 0;
@@ -101,8 +101,8 @@ export function dateOf(text: string): string {
   return '';
 }
 
-const units: Record<string, string> = { pc: 'pcs', piece: 'pcs', pieces: 'pcs', nos: 'pcs', no: 'pcs', sets: 'set', pairs: 'pair' };
-const unitOf = (text: string) => { const u = text.toLowerCase().replace(/\.+$/, ''); return units[u] || u || 'pcs'; };
+const units: Record<string, string> = { pc: 'pcs', piece: 'pcs', pieces: 'pcs', nos: 'pcs', no: 'pcs', sets: 'set', pairs: 'pair', 套: 'set', 个: 'pcs', 件: 'pcs', 只: 'pcs', 张: 'pcs', 台: 'pcs', 对: 'pair' };
+export const unitOf = (text: string) => { const u = text.toLowerCase().replace(/\.+$/, ''); return units[u] || u || 'pcs'; };
 
 export function parseExcelSheets(sheets: ExcelSheet[]): { rows: ExcelRow[]; customer: string; pi: string; order: string; warnings: PiWarning[] } {
   const rows: ExcelRow[] = [], warnings: PiWarning[] = []; let customer = '';

@@ -5,6 +5,7 @@ import { text, integer, HttpError } from '../http.js';
 import { actorOf, requirePermission } from '../auth.js';
 import { evidencePathPattern } from '../evidence.js';
 import { auditReceiving } from '../audit.js';
+import { changes, cleanCorrections, cleanMapping, cleanSource, findDuplicates, readMemory, verifiedChanges, learnedFields, type CorrectableField, type ImportedProduct } from '../pi-import.js';
 import { aiReadLines, approveList, evaluate, flagged, findContainer, matchLine, newLine, openaiModel, parseTable, sourceLabel, trail, type RawLine } from '../loading-list.js';
 export const workspaceRouter = Router();
 
@@ -73,6 +74,10 @@ workspaceRouter.post('/products/bulk', async (req, res) => {
   // Each row may carry its own required delivery date; rows without one use the PI's default date.
   must(required || rows.every((r: Record<string, unknown>) => date(text(r.required))), 'Enter a required delivery date for every row, or a default date for the whole PI.');
   must(!s.products.some(p => p.pi === head.pi && (p.customer !== head.customer || p.order !== head.order)), 'This PI already belongs to another customer or order. Use its existing customer/order or a new PI number.');
+  // A PI import only ever adds lines: a row that repeats a line already in this PI (or an earlier row of this file) is refused, never merged into it.
+  const repeated = findDuplicates(s.products, head.pi, rows.map((r: Record<string, unknown>) => { const f = productFields(r); return { vendor: f.vendor, name: f.name, dimensions: f.dimensions, specs: f.specs, allowDuplicate: r.allowDuplicate === true }; }));
+  must(!repeated.length, `These rows already exist in PI ${head.pi}: ${repeated.slice(0, 8).map(d => `row ${d.row} (${d.of})`).join(', ')}${repeated.length > 8 ? ', …' : ''}. Remove them, or choose “Import anyway” on a row that is really a separate line. Nothing was imported.`);
+  const info = (req.body.importInfo && typeof req.body.importInfo === 'object' ? req.body.importInfo : {}) as Record<string, unknown>, file = text(info.file, 200);
   const now = new Date().toISOString(), key = requestKey(req), created: Product[] = [];
   rows.forEach((row: Record<string, unknown>, index: number) => {
     const f: Record<string, string> = { ...productFields(row), pi: head.pi, order: head.order, customer: head.customer }, n = index + 1, quantity = (() => { try { return integer(row.quantity, 1); } catch { must(false, `Row ${n}: quantity must be a positive whole number.`); return 0; } })();
@@ -85,9 +90,16 @@ workspaceRouter.post('/products/bulk', async (req, res) => {
     const photos = Array.isArray(row.photos) ? row.photos : [];
     must(photos.length <= 8 && photos.every((v: unknown) => typeof v === 'string' && evidencePathPattern.test(v)), `Row ${n}: attach up to 8 photos uploaded through the app.`);
     if (photos.length) product.photos = photos;
+    const source = cleanSource(row.source, file, row.verified, now); if (source) (product as ImportedProduct).source = source;
     created.push(product); s.products.push(product);
     s.activity.unshift({ id: randomUUID(), productId: product.id, action: 'Product created', quantity, document: head.pi, notes: product.name, actor, at: now, source: 'PI import', requestId: key && index === 0 ? key : undefined });
+    // what a person changed in this row compared with what was read from the file: the correction history
+    const corrections = cleanCorrections(row.corrections);
+    if (corrections.length) s.activity.unshift({ id: randomUUID(), productId: product.id, action: 'Import values corrected', quantity: 0, document: head.pi, notes: JSON.stringify({ corrections }), actor, at: now, source: 'PI import' });
   });
+  // the column mapping the person confirmed, so the next file with the same headings is mapped the same way
+  const mapping = cleanMapping(info.mapping);
+  if (Object.keys(mapping).length) s.activity.unshift({ id: randomUUID(), productId: '', action: 'Import mapping verified', quantity: created.length, document: head.pi, notes: JSON.stringify({ file, mapping }), actor, at: now, source: 'PI import' });
   await commit(s); res.status(201).json(await snapshot());
 });
 
@@ -141,6 +153,57 @@ function applyUpdate(req: Request, s: Store, p: Product) {
   if (!['Revise delivery date', 'Close product line', 'Reopen product line'].includes(action)) p.deadline = p.expectedCompletion > today() ? p.expectedCompletion : today();
   s.activity.unshift({ id: randomUUID(), productId: p.id, action, quantity: action === 'Record vendor call-out' ? integer(req.body.quantity, 1) : 0, document: text(req.body.document, 200), notes, actor, at: new Date().toISOString(), source: 'Operator update', evidence: text(req.body.evidence, 500) || undefined, photos: photos.length ? photos : undefined, requestId: requestKey(req) });
 }
+// What earlier imports taught the app: which heading means which field, and which values people corrected. Read-only.
+workspaceRouter.get('/import-memory', async (req, res) => { requirePermission(req, 'product.create'); res.json(readMemory((await getState()).activity)); });
+
+// Corrects a product after import: any value the import filled in, with a reason and a before/after record.
+// A value that a person verified when the file was imported is only changed after an explicit confirmation.
+workspaceRouter.post('/products/:id/correct', async (req, res) => {
+  requirePermission(req, 'product.edit');
+  const s = await getState(), p = s.products.find(x => x.id === req.params.id) as ImportedProduct | undefined;
+  must(p, 'Product not found.');
+  must(!p.closed, 'This product line is closed. Ask Management to reopen it first.');
+  const actor = actorOf(req, req.body.actor), reason = text(req.body.notes);
+  must(actor && reason, 'Your name and a reason for the correction are required.');
+  const next: Partial<Record<CorrectableField, string | number>> = {};
+  for (const key of ['vendor', 'name', 'dimensions', 'specs', 'unit'] as const) if (req.body[key] !== undefined) next[key] = key === 'unit' ? text(req.body[key], 20).toLowerCase() : text(req.body[key], key === 'specs' ? 1000 : 200);
+  must(next.vendor !== '' && next.name !== '' && next.unit !== '', 'Product name, vendor and unit cannot be empty.');
+  if (req.body.quantity !== undefined) {
+    const quantity = integer(req.body.quantity, 1), floor = Math.max(p.calledOut, p.china, p.loaded, p.india, p.delivered);
+    must(quantity >= floor, `Quantity cannot be lower than the ${floor} already called out, received, loaded or delivered.`);
+    next.quantity = quantity;
+  }
+  if (req.body.required !== undefined) {
+    const required = date(text(req.body.required, 10)); must(required, 'Enter a valid required delivery date.');
+    if (required !== p.required) requirePermission(req, 'delivery.revise'); // sending the unchanged date needs no extra right
+    next.required = required;
+  }
+  const list = changes(p, next);
+  if (req.body.category !== undefined || req.body.subcategory !== undefined) {
+    const category = text(req.body.category, 200), subcategory = text(req.body.subcategory, 200);
+    must(s.leads.some(l => l.category === category && l.subcategory === subcategory), 'Choose an existing lead-time category.');
+    if (category !== p.category || subcategory !== p.subcategory) list.push({ field: 'category', from: `${p.category} / ${p.subcategory}`, to: `${category} / ${subcategory}` });
+    if (list.some(c => c.field === 'category')) { (p as Product).category = category; (p as Product).subcategory = subcategory; }
+  }
+  // product photos can be replaced in the same step
+  let photos: string[] | undefined;
+  if (req.body.photos !== undefined) {
+    photos = req.body.photos;
+    must(Array.isArray(photos) && photos.length <= 8 && photos.every(v => typeof v === 'string' && evidencePathPattern.test(v)) && new Set(photos).size === photos.length, 'Attach up to 8 photos uploaded through the app.');
+    if (JSON.stringify(photos) === JSON.stringify(p.photos || [])) photos = undefined;
+  }
+  must(list.length || photos, 'Nothing was changed.');
+  const locked = verifiedChanges(p, list);
+  must(!locked.length || req.body.confirmOverwrite === true, `${locked.join(', ')} ${locked.length > 1 ? 'were' : 'was'} verified when this product was imported. Confirm that you want to overwrite ${locked.length > 1 ? 'them' : 'it'}.`);
+  for (const c of list) { if (c.field === 'category') continue; (p as unknown as Record<string, string | number>)[c.field] = c.field === 'quantity' ? Number(c.to) : c.to; }
+  if (p.source) p.source.verified = [...new Set([...p.source.verified, ...list.map(c => c.field)])];
+  const before: Record<string, unknown> = Object.fromEntries(list.map(c => [c.field, c.from])), after: Record<string, unknown> = Object.fromEntries(list.map(c => [c.field, c.to])), at = new Date().toISOString();
+  if (photos) { before.photos = p.photos || []; after.photos = photos; p.photos = photos; }
+  s.activity.unshift({ id: randomUUID(), productId: p.id, action: 'Product details corrected', quantity: 0, document: p.pi, notes: JSON.stringify({ reason, before, after }), actor, at, source: 'Operator update', requestId: requestKey(req), photos });
+  const learn = list.filter(c => learnedFields.includes(c.field) && p.source);
+  if (learn.length) s.activity.unshift({ id: randomUUID(), productId: p.id, action: 'Import values corrected', quantity: 0, document: p.pi, notes: JSON.stringify({ corrections: learn }), actor, at, source: 'Operator update' });
+  await commit(s); res.json(await snapshot());
+});
 workspaceRouter.post('/products/:id/details', async (req, res) => {
   requirePermission(req, 'product.edit');
   const s = await getState(), p = s.products.find(p => p.id === req.params.id);
