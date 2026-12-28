@@ -3,7 +3,7 @@ import { Download, Printer, X } from 'lucide-react';
 import { Field } from '@/components/operations-ui';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
-import { buildStickerPdf, countPages, countStickers, expandStickers, maxStickers, stickerLayouts, stickerSize, type CopyMode, type LayoutId, type StickerOptions, type StickerPhoto } from '@/lib/stickers';
+import { buildStickerPdf, countPages, countStickers, expandStickers, maxBoxes, maxStickers, stickerLayouts, stickerSize, type BoxCounts, type CopyMode, type LayoutId, type StickerOptions, type StickerPhoto } from '@/lib/stickers';
 import { downloadBlob } from '@/lib/dispatch-pdf';
 import { request, type Product } from '@/services/workspace-api';
 
@@ -22,10 +22,11 @@ const saved = () => { try { const value = localStorage.getItem('tracker.stickerL
 export function StickerDialog({ products, close }: { products: Product[]; close: () => void }) {
   const { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null), photos = useRef(new Map<string, StickerPhoto>());
   const [layout, setLayout] = useState<LayoutId>(saved), [mode, setMode] = useState<CopyMode>('piece'), [start, setStart] = useState(1);
+  const [boxes, setBoxes] = useState<BoxCounts>({});
   const [showVendor, setShowVendor] = useState(false), [withPhoto, setWithPhoto] = useState(true), [cutLines, setCutLines] = useState(true);
   const [preview, setPreview] = useState(''), [busy, setBusy] = useState(''), [error, setError] = useState(''), [missing, setMissing] = useState(0);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  const size = stickerSize(layout), total = countStickers(products, mode), tooMany = total > maxStickers, pages = countPages(total, layout, start);
+  const size = stickerSize(layout), total = countStickers(products, mode, boxes), tooMany = total > maxStickers, pages = countPages(total, layout, start);
   const photoFits = layout === '2x5' || layout === '1x10', local = /^(localhost|127\.|0\.0\.0\.0)/.test(location.hostname);
 
   async function photosFor(list: Product[]) {
@@ -44,20 +45,20 @@ export function StickerDialog({ products, close }: { products: Product[]; close:
     let alive = true, url = '';
     const timer = setTimeout(async () => {
       try {
-        const first = expandStickers(products, mode, Math.max(1, size.perPage - start + 1)), ids = new Set(first.map(s => s.product.id));
+        const first = expandStickers(products, mode, Math.max(1, size.perPage - start + 1), boxes), ids = new Set(first.map(s => s.product.id));
         const blob = await buildStickerPdf(first, options(await photosFor(products.filter(p => ids.has(p.id)))));
         if (alive) { url = URL.createObjectURL(blob); setPreview(url); }
       } catch (e) { if (alive) setError(e instanceof Error ? e.message : 'The stickers could not be created.'); }
     }, 250);
     return () => { alive = false; clearTimeout(timer); if (url) URL.revokeObjectURL(url); };
-  }, [products, layout, mode, start, showVendor, withPhoto, cutLines]);
+  }, [products, layout, mode, start, showVendor, withPhoto, cutLines, boxes]);
 
   async function make(action: 'download' | 'print') {
     // the tab has to be opened during the click, or the browser blocks it
     const tab = action === 'print' ? window.open('', '_blank') : null;
     setError(''); setBusy(action);
     try {
-      const blob = await buildStickerPdf(expandStickers(products, mode), options(await photosFor(products)));
+      const blob = await buildStickerPdf(expandStickers(products, mode, maxStickers, boxes), options(await photosFor(products)));
       if (tab) { const url = URL.createObjectURL(blob); tab.location.href = url; setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000); }
       else downloadBlob(blob, `stickers-${[...new Set(products.map(p => p.pi))].slice(0, 3).join('-').replace(/[^\w-]+/g, '_') || 'products'}-${layout}.pdf`);
     } catch (e) { tab?.close(); setError(e instanceof Error ? e.message : 'The stickers could not be created.'); } finally { setBusy(''); }
@@ -71,6 +72,10 @@ export function StickerDialog({ products, close }: { products: Product[]; close:
       <div className="sticker-options">
         <Field label="Sheet layout (columns × rows)"><select value={layout} onChange={e => choose(e.target.value as LayoutId)}>{stickerLayouts.map(l => { const s = stickerSize(l.id); return <option key={l.id} value={l.id}>{l.cols} × {l.rows} · {s.perPage} / A4 · {Math.round(s.w)} × {Math.round(s.h)} mm</option>; })}</select></Field>
         <Field label="How many stickers"><select value={mode} onChange={e => setMode(e.target.value as CopyMode)}><option value="piece">{t('One for every piece (1 / N)')}</option><option value="line">{t('One for every product line')}</option></select></Field>
+        {mode === 'piece' && <fieldset className="sticker-boxes"><legend>{t('Boxes per piece')}</legend>
+          <small className="muted">{t('If the parts of one piece arrive in separate boxes, enter the number of boxes. Each box gets its own sticker.')}</small>
+          <div>{products.map(p => <label key={p.id}><span>{p.name} <small className="muted">{p.id} · {p.quantity} {p.unit}</small></span><input type="number" min={1} max={maxBoxes} value={boxes[p.id] ?? 1} onFocus={e => e.target.select()} onChange={e => setBoxes(old => ({ ...old, [p.id]: Math.min(maxBoxes, Math.max(1, Math.floor(Number(e.target.value)) || 1)) }))}/></label>)}</div>
+        </fieldset>}
         <Field label="Start at position on the first sheet"><input type="number" min={1} max={size.perPage} value={start} onChange={e => setStart(Math.min(size.perPage, Math.max(1, Math.floor(Number(e.target.value)) || 1)))}/></Field>
         {photoFits && check('Product photo', withPhoto, setWithPhoto)}
         {layout !== '2x20' && check('Vendor name', showVendor, setShowVendor)}

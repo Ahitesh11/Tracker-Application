@@ -1379,6 +1379,8 @@
   "One for every product line": "每个产品行一张",
   "Start at position on the first sheet": "首页起始位置",
   "Cut lines": "裁切线",
+  "Boxes per piece": "每件箱数",
+  "If the parts of one piece arrive in separate boxes, enter the number of boxes. Each box gets its own sticker.": "如果一件产品的部件分装在多个箱子里，请填写箱数。每个箱子各打印一张标签。",
   "{n} stickers": "{n} 张标签",
   "{n} A4 sheets": "{n} 张 A4 纸",
   "One file holds up to {n} stickers. Select fewer products, or choose one sticker per product line.": "每个文件最多 {n} 张标签。请减少所选产品，或选择每个产品行一张。",
