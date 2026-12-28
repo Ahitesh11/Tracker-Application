@@ -19,14 +19,21 @@ export function stickerSize(id: LayoutId) {
 }
 
 export type StickerProduct = Pick<Product, 'id' | 'name' | 'customer' | 'pi' | 'order' | 'vendor' | 'dimensions' | 'quantity' | 'unit'>;
-export interface Sticker { product: StickerProduct; piece: number; of: number }
+export interface Sticker { product: StickerProduct; piece: number; of: number; box: number; boxes: number }
+/** Boxes that one piece arrives in, by product ID. A product that is not listed comes in one box. */
+export type BoxCounts = Record<string, number>;
+export const maxBoxes = 50;
 export type CopyMode = 'piece' | 'line';
 const copies = (p: StickerProduct, mode: CopyMode) => mode === 'piece' ? Math.max(0, Math.floor(p.quantity)) : 1;
-export const countStickers = (products: StickerProduct[], mode: CopyMode) => products.reduce((n, p) => n + copies(p, mode), 0);
-/** One sticker per piece (numbered 1 of N), or one per product line. */
-export function expandStickers(products: StickerProduct[], mode: CopyMode, limit = maxStickers): Sticker[] {
+const boxCount = (p: StickerProduct, mode: CopyMode, boxes: BoxCounts) => mode === 'piece' ? Math.min(maxBoxes, Math.max(1, Math.floor(boxes[p.id]) || 1)) : 1;
+export const countStickers = (products: StickerProduct[], mode: CopyMode, boxes: BoxCounts = {}) => products.reduce((n, p) => n + copies(p, mode) * boxCount(p, mode, boxes), 0);
+/** One sticker per box of every piece (numbered 1 of N), or one per product line. */
+export function expandStickers(products: StickerProduct[], mode: CopyMode, limit = maxStickers, boxCounts: BoxCounts = {}): Sticker[] {
   const out: Sticker[] = [];
-  for (const product of products) for (let piece = 1, of = copies(product, mode); piece <= of && out.length < limit; piece++) out.push({ product, piece, of });
+  for (const product of products) {
+    const of = copies(product, mode), boxes = boxCount(product, mode, boxCounts);
+    for (let piece = 1; piece <= of && out.length < limit; piece++) for (let box = 1; box <= boxes && out.length < limit; box++) out.push({ product, piece, of, box, boxes });
+  }
   return out;
 }
 /** Pages needed when the first `start - 1` places of the first sheet are already used. */
@@ -111,12 +118,12 @@ export async function buildStickerPdf(stickers: Sticker[], options: StickerOptio
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true }), size = stickerSize(options.layout), text = writer(doc);
   const offset = Math.min(Math.max(1, Math.floor(options.start) || 1), size.perPage) - 1;
-  stickers.forEach(({ product: p, piece, of }, i) => {
+  stickers.forEach(({ product: p, piece, of, box, boxes }, i) => {
     const at = i + offset, slot = at % size.perPage;
     if (i && slot === 0) doc.addPage();
     const x = margin + (slot % size.cols) * (size.w + gap), y = margin + Math.floor(slot / size.cols) * (size.h + gap), { w, h } = size;
     if (options.cutLines) { doc.setDrawColor(170, 180, 175); doc.setLineWidth(0.15); doc.roundedRect(x, y, w, h, 1.5, 1.5, 'S'); }
-    const photo = options.photos?.get(p.id), link = productLink(options.origin, p.id), count = options.mode === 'piece' ? `${piece} / ${of}` : `Qty ${of === 1 ? p.quantity : of} ${p.unit}`;
+    const photo = options.photos?.get(p.id), link = productLink(options.origin, p.id), part = boxes > 1 ? `BOX ${box}/${boxes}` : '', count = options.mode === 'piece' ? [`${piece} / ${of}`, part].filter(Boolean).join('  ·  ') : `Qty ${of === 1 ? p.quantity : of} ${p.unit}`;
     const pi = [p.pi && `PI: ${p.pi}`, p.order && p.order !== p.pi && `Order: ${p.order}`].filter(Boolean).join('   ');
     if (h >= 40) { // large: 2 × 5
       const pad = 3.5, qr = 24, left = x + pad, right = x + w - pad, narrow = w - 3 * pad - qr;
@@ -130,7 +137,7 @@ export async function buildStickerPdf(stickers: Sticker[], options: StickerOptio
       for (const row of tight ? [[pi, vendor].filter(Boolean).join('   ')] : [pi, vendor]) if (row) { text.line(row, left, next, narrow, 9.5, { min: 7 }); next += 4.5; }
       doc.setDrawColor(210, 220, 214); doc.setLineWidth(0.2); doc.line(left, y + h - 11, right, y + h - 11);
       text.line(p.id, left, y + h - 8, w / 2 - pad, 9);
-      text.line(options.mode === 'piece' ? `PIECE ${count}` : count, right, y + h - 8.8, w / 2 - pad, 13, { bold: true, align: 'right' });
+      text.line(options.mode === 'piece' ? `PIECE ${count}` : count, right, y + h - 8.8, w / 2 - pad, 13, { bold: true, min: 9, align: 'right' });
     } else if (h >= 20) { // medium: 1 × 10 and 2 × 10
       const pad = 2, qr = h - 2 * pad, right = x + w - pad;
       let left = x + pad + 0.5;
@@ -140,14 +147,14 @@ export async function buildStickerPdf(stickers: Sticker[], options: StickerOptio
       text.line(p.customer, left, y + 2.4, width, 12, { bold: true, min: 9 });
       text.line(p.name, left, y + 8.4, width, 9, { min: 7.5 });
       text.line([p.dimensions && `Size: ${p.dimensions}`, pi, options.showVendor && p.vendor].filter(Boolean).join('   '), left, y + 13.2, width, 7.5, { min: 6.5 });
-      text.line(p.id, left, y + h - 6, width * 0.55, 8);
-      text.line(count, left + width, y + h - 6.6, width * 0.43, 11, { bold: true, align: 'right' });
+      text.line(p.id, left, y + h - 6, width * (part ? 0.4 : 0.55), 8);
+      text.line(count, left + width, y + h - 6.6, width * (part ? 0.58 : 0.43), 11, { bold: true, min: 7.5, align: 'right' });
     } else { // small: 2 × 20 has room for the customer, the product ID and the number only
       const qr = h - 1.6, right = x + w - 0.8, left = x + 2, width = right - qr - 2 - left;
       drawQr(doc, link, right - qr, y + 0.8, qr);
       text.line(p.customer, left, y + 2, width, 10, { bold: true, min: 7 });
-      text.line(p.id, left, y + h - 5, width * 0.62, 8);
-      text.line(count, left + width, y + h - 5.2, width * 0.36, 9, { bold: true, align: 'right' });
+      text.line(p.id, left, y + h - 5, width * (part ? 0.4 : 0.62), 8, { min: 6 });
+      text.line(count, left + width, y + h - 5.2, width * (part ? 0.58 : 0.36), 9, { bold: true, min: 6, align: 'right' });
     }
   });
   return doc.output('blob');

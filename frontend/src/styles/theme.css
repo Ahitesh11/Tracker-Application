@@ -283,6 +283,11 @@ article.stat-card { background: var(--surface); color: var(--text); } /* the .to
 /* ───────────── Product stickers ───────────── */
 .op-dialog .sticker-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 20px; }
 .sticker-options { display: grid; gap: 12px; }
+.sticker-boxes { margin: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 6px; min-width: 0; }
+.sticker-boxes > div { display: grid; gap: 6px; max-height: 180px; overflow: auto; }
+.sticker-boxes label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sticker-boxes label span { min-width: 0; overflow-wrap: anywhere; }
+.sticker-boxes input { width: 72px; flex: none; }
 .sticker-total { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--table-row); border: 1px solid var(--border-green); }
 .sticker-preview { display: grid; gap: 6px; justify-items: center; }
 .sticker-preview iframe, .sticker-preview .skeleton { width: 100%; height: min(62vh, 560px); border: 1px solid var(--border); border-radius: 8px; background: var(--surface-3); }
