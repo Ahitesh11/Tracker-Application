@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDialogGuard } from '@/components/dialog-guard';
 import { CheckCircle2, Download, X } from 'lucide-react';
 import { useWorkspace } from '@/components/workspace-provider';
 import { Badge, Stat } from '@/components/operations-ui';
@@ -10,6 +11,7 @@ import { displayDate } from '@/services/workspace-api';
 
 /** Opens a shipment: every product in it (by customer), how much of each, and everything that is wrong. */
 export function ShipmentDetail({ shipment, close }: { shipment: string; close: () => void }) {
+  const { guard, requestClose } = useDialogGuard(close);
   const { data } = useWorkspace(), { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null), [customer, setCustomer] = useState('');
   useEffect(() => { dialog.current?.showModal(); }, []);
   const report = useMemo(() => data ? shipmentReport(data, shipment) : undefined, [data, shipment]), record = data?.shipments.find(s => s.Shipment_ID === shipment);
@@ -30,8 +32,8 @@ export function ShipmentDetail({ shipment, close }: { shipment: string; close: (
     const text = [['Customer', 'PI', 'Product', 'Specification', 'Vendor', 'On container list', 'Loaded', 'Received in India', 'Problems'], ...report.rows.map(r => [r.customer, r.pi, r.name, [r.specs, r.dimensions].filter(Boolean).join(' · '), r.vendor, r.listed, r.loaded, r.india, r.issues.map(i => t(i.key, i.params)).join(' | ')])].map(row => row.map(quote).join(',')).join('\r\n');
     const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' })); link.download = `${shipment}.csv`; link.click(); URL.revokeObjectURL(link.href);
   };
-  return <dialog className="op-dialog" style={{ width: 'min(1180px, 96vw)', maxWidth: '96vw' }} ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="dialog-heading"><div><span className="eyebrow">{t('SHIPMENT')}</span><h2>{shipment} <Badge>{record.Status}</Badge></h2><p className="muted">{[record.Carrier, record.Tracking_Ref, `${t('Dispatched')} ${displayDate(record.Actual_Dispatch_Date)}`, `${t('Expected India')} ${displayDate(record.Expected_Arrival_India)}`, `${t('Arrived India')} ${displayDate(record.Actual_Arrival_India)}`].filter(Boolean).join(' · ')}</p></div><Button variant="ghost" size="icon" onClick={close} aria-label={t('Close')}><X size={20}/></Button></div>
+  return <dialog className="op-dialog" style={{ width: 'min(1180px, 96vw)', maxWidth: '96vw' }} ref={dialog} {...guard}>
+    <div className="dialog-heading"><div><span className="eyebrow">{t('SHIPMENT')}</span><h2>{shipment} <Badge>{record.Status}</Badge></h2><p className="muted">{[record.Carrier, record.Tracking_Ref, `${t('Dispatched')} ${displayDate(record.Actual_Dispatch_Date)}`, `${t('Expected India')} ${displayDate(record.Expected_Arrival_India)}`, `${t('Arrived India')} ${displayDate(record.Actual_Arrival_India)}`].filter(Boolean).join(' · ')}</p></div><Button variant="ghost" size="icon" onClick={requestClose} aria-label={t('Close')}><X size={20}/></Button></div>
     <div className="op-form">
       <div className="metric-grid">
         <Stat label="Products" value={report.rows.length} note={t('{n} customers', { n: report.customers.length })}/>

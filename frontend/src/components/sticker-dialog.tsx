@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useDialogGuard } from '@/components/dialog-guard';
 import { Download, Printer, X } from 'lucide-react';
 import { Field } from '@/components/operations-ui';
 import { Button } from '@/components/ui/button';
@@ -20,6 +21,7 @@ const saved = () => { try { const value = localStorage.getItem('tracker.stickerL
 
 /** Choose a sheet layout, look at the first page, then download or print the stickers of these products. */
 export function StickerDialog({ products, close }: { products: Product[]; close: () => void }) {
+  const { guard, requestClose } = useDialogGuard(close);
   const { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null), photos = useRef(new Map<string, StickerPhoto>());
   const [layout, setLayout] = useState<LayoutId>(saved), [mode, setMode] = useState<CopyMode>('piece'), [start, setStart] = useState(1);
   const [boxes, setBoxes] = useState<BoxCounts>({});
@@ -66,8 +68,8 @@ export function StickerDialog({ products, close }: { products: Product[]; close:
   const choose = (value: LayoutId) => { setLayout(value); setStart(1); try { localStorage.setItem('tracker.stickerLayout', value); } catch { /* the choice is just not remembered */ } };
   const check = (label: string, value: boolean, set: (v: boolean) => void) => <label className="show-done"><input type="checkbox" checked={value} onChange={e => set(e.target.checked)}/>{t(label)}</label>;
 
-  return <dialog className="op-dialog" style={{ width: 'min(980px, 96vw)', maxWidth: '96vw' }} ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="dialog-heading"><div><span className="eyebrow">{t('STICKERS')}</span><h2>{t('Product stickers (A4)')}</h2><p className="muted">{t('{n} product lines', { n: products.length })} · {[...new Set(products.map(p => p.customer))].slice(0, 3).join(', ')}</p></div><Button variant="ghost" size="icon" onClick={close} aria-label={t('Close')}><X size={20}/></Button></div>
+  return <dialog className="op-dialog" style={{ width: 'min(980px, 96vw)', maxWidth: '96vw' }} ref={dialog} {...guard}>
+    <div className="dialog-heading"><div><span className="eyebrow">{t('STICKERS')}</span><h2>{t('Product stickers (A4)')}</h2><p className="muted">{t('{n} product lines', { n: products.length })} · {[...new Set(products.map(p => p.customer))].slice(0, 3).join(', ')}</p></div><Button variant="ghost" size="icon" onClick={requestClose} aria-label={t('Close')}><X size={20}/></Button></div>
     <div className="op-form sticker-body">
       <div className="sticker-options">
         <Field label="Sheet layout (columns × rows)"><select value={layout} onChange={e => choose(e.target.value as LayoutId)}>{stickerLayouts.map(l => { const s = stickerSize(l.id); return <option key={l.id} value={l.id}>{l.cols} × {l.rows} · {s.perPage} / A4 · {Math.round(s.w)} × {Math.round(s.h)} mm</option>; })}</select></Field>

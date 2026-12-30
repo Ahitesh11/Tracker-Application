@@ -222,3 +222,17 @@ export const defaultLeads: LeadTime[] = [
     "safety": 10
   }
 ];
+
+/** Categories added later. Planning days start from the closest existing category and can be changed in Settings. */
+const later: [category: string, like: string, subcategories: string[]][] = [
+  ['Furniture', 'Furniture', ['Cabinet', 'Wall Cabinet', 'Bedside Table', 'Small Bench', 'Single Chair / Study Chair', 'Massage Chair', 'Shelf', 'Swing', 'Ottoman', 'Lounge Sofa', 'Outdoor Furniture', 'Gazebo']],
+  ['Lighting', 'Lighting', ['Table Lamp']],
+  ['Doors', 'Windows', ['Glass Door', 'Wooden Door', 'Aluminium Door', 'Default']],
+  ['Decor', 'Other', ['Artifacts', 'Sofa Cushion', 'Carpet', 'Rugs', 'Painting', 'Wall Art', 'Flower Pot', 'Vase', 'Artificial Flower', 'Curtains', 'Blind', 'Mirror', 'Default']],
+];
+for (const [category, like, subcategories] of later) {
+  const base = defaultLeads.find(l => l.category === like && l.subcategory === 'Default')!;
+  // kept next to its own group in the drop-down; a new group goes before "Other"
+  let at = defaultLeads.map(l => l.category).lastIndexOf(category) + 1 || defaultLeads.findIndex(l => l.category === 'Other');
+  for (const subcategory of subcategories) defaultLeads.splice(at++, 0, { ...base, category, subcategory });
+}

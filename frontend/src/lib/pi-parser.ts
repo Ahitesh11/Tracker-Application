@@ -399,7 +399,8 @@ export async function renderPdfPages(file: File): Promise<string[]> {
 /** Best matching lead-time category for a product description, or the fallback (e.g. night stands and dressers have no category of their own). */
 export function guessCategory(description: string, leads: { category: string; subcategory: string }[], fallback: string) {
   const text = description.toLowerCase();
-  if (/dressing|dresser|night|bedside|side table|end table/.test(text)) return fallback;
+  if (/dressing|dresser/.test(text)) return fallback;
+  if (/night ?stand|night table|bedside|side table|end table/.test(text)) { const own = leads.find(l => l.subcategory === 'Bedside Table'); return own ? `${own.category}|${own.subcategory}` : fallback; }
   const words = (value: string) => value.toLowerCase().split(/[^a-z]+/).filter(w => w.length > 2 && w !== 'dining' && w !== 'default').map(w => w.replace(/s$/, ''));
   const scored = leads.filter(l => l.category === 'Furniture').map(l => ({ key: `${l.category}|${l.subcategory}`, score: words(l.subcategory).filter(w => text.includes(w)).length })).filter(l => l.score > 0).sort((a, b) => b.score - a.score);
   return scored[0]?.key || fallback;

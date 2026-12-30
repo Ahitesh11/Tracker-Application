@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useDialogGuard } from '@/components/dialog-guard';
 import { X } from 'lucide-react';
 import { useWorkspace } from '@/components/workspace-provider';
 import { Field } from '@/components/operations-ui';
@@ -10,6 +11,7 @@ import { request, type WorkspaceData } from '@/services/workspace-api';
 
 /** Create a shipment or update an existing one (status, dispatch, expected and actual arrival). */
 export function ShipmentForm({ shipment, close }: { shipment?: Record<string, string>; close: () => void }) {
+  const { guard, requestClose } = useDialogGuard(close);
   const { data, mutate, busy, refresh } = useWorkspace(), { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null), [requestId] = useRequestId(), [error, setError] = useState(''), list = useLoadingList();
   useEffect(() => { dialog.current?.showModal(); }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -25,8 +27,8 @@ export function ShipmentForm({ shipment, close }: { shipment?: Record<string, st
     catch (e) { await refresh(); setError(`${t('The shipment was saved, but its loading list was not:')} ${e instanceof Error ? e.message : ''}`); }
   }
   const linked = shipment ? data?.products.filter(p => p.shipment === shipment.Shipment_ID) : [];
-  return <dialog className="op-dialog" style={list.result ? { width: 'min(1180px, 96vw)', maxWidth: '96vw' } : undefined} ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="dialog-heading"><div><span className="eyebrow">{shipment ? t('UPDATE SHIPMENT') : t('NEW SHIPMENT')}</span><h2>{shipment ? shipment.Shipment_ID : t('Record a shipment')}</h2></div><Button variant="ghost" size="icon" onClick={close} aria-label={t('Close shipment form')}><X size={20}/></Button></div>
+  return <dialog className="op-dialog" style={list.result ? { width: 'min(1180px, 96vw)', maxWidth: '96vw' } : undefined} ref={dialog} {...guard}>
+    <div className="dialog-heading"><div><span className="eyebrow">{shipment ? t('UPDATE SHIPMENT') : t('NEW SHIPMENT')}</span><h2>{shipment ? shipment.Shipment_ID : t('Record a shipment')}</h2></div><Button variant="ghost" size="icon" onClick={requestClose} aria-label={t('Close shipment form')}><X size={20}/></Button></div>
     <form className="op-form" onSubmit={submit}>
       <Field label={t('Container loading list (optional): Excel, CSV, PDF or photos')}><input type="file" multiple accept={loadingListAccept} onChange={e => list.pick([...(e.target.files || [])])}/></Field>
       <p className="muted">{t(loadingListHint)}</p>

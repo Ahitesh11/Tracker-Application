@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useDialogGuard } from '@/components/dialog-guard';
 import { Check, Download, Eye, EyeOff, FileUp, ImagePlus, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useWorkspace } from '@/components/workspace-provider';
 import { Field } from '@/components/operations-ui';
@@ -74,6 +75,7 @@ const shade = (flag?: Flag) => flag ? flag.level === 'missing' ? 'cell-missing' 
 
 /** Upload a PI (Excel, PDF or photos): its tables and columns are found without any fixed layout, every row becomes an editable line next to the original file, then all lines are created in one go. */
 export function ImportPi({ close, onCreated }: { close: () => void; /** Receives the product lines this import created. */ onCreated?: (products: Product[]) => void }) {
+  const { guard, requestClose } = useDialogGuard(close);
   const { data, mutate, busy } = useWorkspace(), { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null);
   const [customer, setCustomer] = useState(''), [reading, setReading] = useState(false), [fileName, setFileName] = useState(''), [allDate, setAllDate] = useState('');
   const [error, setError] = useState(''), [requestId] = useRequestId(), [uploading, setUploading] = useState(false);
@@ -269,8 +271,8 @@ export function ImportPi({ close, onCreated }: { close: () => void; /** Receives
   const hasSource = Boolean(doc || pdf || images), split = lines.length > 0 && showSource && hasSource;
   const sheetMissing = tables.filter(x => enabled[x.id]).flatMap(x => missingColumns(x));
   const cellFor = (l: Line, f: F, extra?: CSSProperties) => ({ className: `${cell} ${shade(l.flags[f])}`, title: l.flags[f] ? t(l.flags[f]!.reason, l.flags[f]!.params) : undefined, style: extra });
-  return <dialog className="op-dialog" style={{ width: split ? '98vw' : 'min(1180px, 96vw)', maxWidth: '98vw' }} ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="dialog-heading"><div><span className="eyebrow">{t('IMPORT PI')}</span><h2>{t('Create product lines from a PI')}</h2></div><Button variant="ghost" size="icon" onClick={close} aria-label={t('Close import')}><X size={20}/></Button></div>
+  return <dialog className="op-dialog" style={{ width: split ? '98vw' : 'min(1180px, 96vw)', maxWidth: '98vw' }} ref={dialog} {...guard}>
+    <div className="dialog-heading"><div><span className="eyebrow">{t('IMPORT PI')}</span><h2>{t('Create product lines from a PI')}</h2></div><Button variant="ghost" size="icon" onClick={requestClose} aria-label={t('Close import')}><X size={20}/></Button></div>
     <form className="op-form" onSubmit={submit} noValidate>
       <Field label={t('PI file (Excel, PDF or photos)')}><input type="file" multiple accept=".xlsx,.xlsm,.xls,application/vnd.ms-excel,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/pdf,.pdf,image/jpeg,image/png,image/webp" onChange={e => pick([...(e.target.files || [])])}/></Field><p className="muted">{t('Excel and text PDFs are read instantly, with their photos. Photos and scanned PDFs are read by AI and need the OpenAI key.')}</p>
       <p className="muted">{t('Any layout works: the app finds the tables and matches the columns itself, and you can correct every match and every value.')} <Button type="button" variant="ghost" onClick={() => downloadPiTemplate(leads)}><Download size={15}/>{t('Download Excel template')}</Button></p>

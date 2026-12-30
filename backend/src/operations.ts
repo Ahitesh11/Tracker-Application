@@ -56,6 +56,13 @@ function emptyStore(): Store {
 /** Older saved records miss newer fields; give them safe defaults. */
 export function normalize(s: Store): Store {
   for (const p of s.products) { p.calledOut ??= 0; p.calloutDate ??= ''; p.vendorCommitDate ??= ''; p.quarantined ??= 0; p.closed ??= ''; p.closedBy ??= ''; p.closedReason ??= ''; p.issues ??= []; p.measurementDate ??= ''; p.hold ??= ''; p.holdAt ??= ''; p.holdBy ??= ''; p.destination ??= ''; }
+  // a saved workspace also gets the categories added after it was created
+  const key = (l: LeadTime) => `${l.category}|${l.subcategory}`, saved = new Set(s.leads.map(key));
+  for (const [i, lead] of defaultLeads.entries()) {
+    if (saved.has(key(lead))) continue;
+    const before = i ? s.leads.findIndex(l => key(l) === key(defaultLeads[i - 1])) : -1;
+    s.leads.splice(before < 0 ? s.leads.length : before + 1, 0, { ...lead });
+  }
   for (const lead of s.leads) lead.confirmation ??= 7;
   return s;
 }
