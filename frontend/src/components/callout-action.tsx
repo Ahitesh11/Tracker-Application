@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useDialogGuard } from '@/components/dialog-guard';
 import { CheckCircle2, X } from 'lucide-react';
 import { useWorkspace } from '@/components/workspace-provider';
 import { useAuth } from '@/components/auth-provider';
@@ -15,6 +16,7 @@ interface Outcome { updated: number; skipped: { id: string; name: string; error:
 
 /** The three decisions for finished goods: Move to China Warehouse, Move to Shipments, or Hold (a reason is required). One or many products. */
 export function CalloutAction({ products, action, close }: { products: Product[]; action: CalloutChoice; close: () => void }) {
+  const { guard, requestClose } = useDialogGuard(close);
   const { refresh } = useWorkspace(), { enabled, user } = useAuth(), { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null), [requestId] = useRequestId();
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [outcome, setOutcome] = useState<Outcome | null>(null), [pick, setPick] = useState(holdReasons[0]);
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -29,8 +31,8 @@ export function CalloutAction({ products, action, close }: { products: Product[]
       setOutcome(result.bulk); await refresh();
     } catch (err) { setError(err instanceof Error ? err.message : t('Unable to update.')); } finally { setBusy(false); }
   }
-  return <dialog className="op-dialog" ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="dialog-heading"><div><span className="eyebrow">{t('VENDOR CALL-OUT')}</span><h2>{t(calloutLabels[action])}</h2></div><Button variant="ghost" size="icon" onClick={close} aria-label={t('Close')}><X size={20}/></Button></div>
+  return <dialog className="op-dialog" ref={dialog} {...guard}>
+    <div className="dialog-heading"><div><span className="eyebrow">{t('VENDOR CALL-OUT')}</span><h2>{t(calloutLabels[action])}</h2></div><Button variant="ghost" size="icon" onClick={requestClose} aria-label={t('Close')}><X size={20}/></Button></div>
     {outcome ? <div className="op-form">
       <div className={outcome.updated ? 'success-banner' : 'error-banner'} role="status"><CheckCircle2 size={16}/> {t('{n} products updated.', { n: outcome.updated })}</div>
       {outcome.skipped.length > 0 && <><p className="muted">{t('{n} products were skipped because the update is not allowed for them:', { n: outcome.skipped.length })}</p><ul className="bulk-skipped">{outcome.skipped.map(s => <li key={s.id}><strong>{s.name}</strong> · <small>{s.id}</small><br/><span className="muted">{t(s.error)}</span></li>)}</ul></>}

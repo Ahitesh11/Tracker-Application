@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useDialogGuard } from '@/components/dialog-guard';
 import { CheckCircle2, X } from 'lucide-react';
 import { useWorkspace } from '@/components/workspace-provider';
 import { Field } from '@/components/operations-ui';
@@ -12,6 +13,7 @@ const common = (values: string[]) => (values.length && values.every(v => v === v
 
 /** India receiving for many products at once: one document and one set of photos, the quantity still on the way is received for each product. */
 export function BulkReceiving({ products, close }: { products: Product[]; close: () => void }) {
+  const { guard, requestClose } = useDialogGuard(close);
   const { refresh } = useWorkspace(), { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null), [requestId] = useRequestId();
   const [busy, setBusy] = useState(false), [uploading, setUploading] = useState(false), [error, setError] = useState(''), [outcome, setOutcome] = useState<Outcome | null>(null), [photos, setPhotos] = useState<string[]>([]);
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -28,8 +30,8 @@ export function BulkReceiving({ products, close }: { products: Product[]; close:
       setOutcome(result.bulk || { created: ready.length, skipped: [] }); await refresh();
     } catch (err) { setError(err instanceof Error ? err.message : t('Unable to create product.')); } finally { setBusy(false); }
   }
-  return <dialog className="op-dialog" style={{ width: 'min(760px, 96vw)' }} ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="dialog-heading"><div><span className="eyebrow">{t('BULK RECEIVING')}</span><h2>{t('Receive {n} products with photos', { n: products.length })}</h2></div><Button variant="ghost" size="icon" onClick={close} aria-label={t('Close')}><X size={20}/></Button></div>
+  return <dialog className="op-dialog" style={{ width: 'min(760px, 96vw)' }} ref={dialog} {...guard}>
+    <div className="dialog-heading"><div><span className="eyebrow">{t('BULK RECEIVING')}</span><h2>{t('Receive {n} products with photos', { n: products.length })}</h2></div><Button variant="ghost" size="icon" onClick={requestClose} aria-label={t('Close')}><X size={20}/></Button></div>
     {outcome ? <div className="op-form">
       <div className="success-banner" role="status"><CheckCircle2 size={16}/> {t('{n} products received. The India quantities are updated.', { n: outcome.created })}</div>
       {outcome.skipped.length > 0 && <><p className="muted">{t('{n} products were skipped because the update is not allowed for them:', { n: outcome.skipped.length })}</p>

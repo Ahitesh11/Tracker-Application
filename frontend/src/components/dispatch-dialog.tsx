@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useDialogGuard } from '@/components/dialog-guard';
 import { CheckCircle2, Download, Trash2, X } from 'lucide-react';
 import { useWorkspace } from '@/components/workspace-provider';
 import { Field } from '@/components/operations-ui';
@@ -12,6 +13,7 @@ const left = (p: Product) => p.india - p.delivered;
 
 /** Dispatch from Customer Delivery: the selected products become a dispatch note (one per customer). The PDF downloads at once and the note is kept in History. */
 export function DispatchDialog({ products, close, onHistory }: { products: Product[]; close: () => void; onHistory: () => void }) {
+  const { guard, requestClose } = useDialogGuard(close);
   const { data } = useWorkspace(), { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null), [requestId] = useRequestId();
   const ready = useMemo(() => products.filter(p => left(p) > 0 && !p.closed), [products]);
   const [quantity, setQuantity] = useState<Record<string, number>>(() => Object.fromEntries(ready.map(p => [p.id, left(p)]))), [removed, setRemoved] = useState<Set<string>>(new Set());
@@ -33,8 +35,8 @@ export function DispatchDialog({ products, close, onHistory }: { products: Produ
       setFinished(true);
     } catch (err) { setError(err instanceof Error ? err.message : t('Request failed.')); } finally { setBusy(false); }
   }
-  return <dialog className="op-dialog" style={{ width: 'min(900px, 96vw)' }} ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="dialog-heading"><div><span className="eyebrow">{t('DISPATCH')}</span><h2>{t('Dispatch {n} products', { n: lines.length })}</h2></div><Button variant="ghost" size="icon" onClick={close} aria-label={t('Close')}><X size={20}/></Button></div>
+  return <dialog className="op-dialog" style={{ width: 'min(900px, 96vw)' }} ref={dialog} {...guard}>
+    <div className="dialog-heading"><div><span className="eyebrow">{t('DISPATCH')}</span><h2>{t('Dispatch {n} products', { n: lines.length })}</h2></div><Button variant="ghost" size="icon" onClick={requestClose} aria-label={t('Close')}><X size={20}/></Button></div>
     {finished ? <div className="op-form">
       <div className="success-banner" role="status"><CheckCircle2 size={16}/> {t('{n} dispatch notes created and downloaded. They are saved in the History tab.', { n: issued.length })}</div>
       <ul className="bulk-skipped">{issued.map(d => <li key={d.id}><strong>{d.id}</strong> · {d.customer} · {d.totalQuantity} {t('units')} <Button variant="ghost" size="sm" onClick={() => void downloadDispatchPdf(d)}><Download size={14}/>{t('Download PDF')}</Button></li>)}</ul>

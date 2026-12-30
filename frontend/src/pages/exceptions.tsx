@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useDialogGuard } from '@/components/dialog-guard';
 import { Plus, X, RotateCcw, CheckCheck, Pencil } from 'lucide-react';
 import { useWorkspace } from '@/components/workspace-provider';
 import { useAuth } from '@/components/auth-provider';
@@ -12,6 +13,7 @@ import { displayDate, type ExceptionRow } from '@/services/workspace-api';
 
 type Mode = 'new' | 'update' | 'resolve' | 'reopen';
 function ExceptionDialog({ mode, row, close }: { mode: Mode; row?: ExceptionRow; close: () => void }) {
+  const { guard, requestClose } = useDialogGuard(close);
   const { data, mutate, busy } = useWorkspace(), { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null), [requestId] = useRequestId(), [error, setError] = useState('');
   useEffect(() => { dialog.current?.showModal(); }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -21,8 +23,8 @@ function ExceptionDialog({ mode, row, close }: { mode: Mode; row?: ExceptionRow;
   }
   const product = data?.products.find(p => p.id === row?.Product_ID);
   const title = { new: t('Raise an exception'), update: t('Change owner or deadline'), resolve: t('Resolve exception'), reopen: t('Reopen exception') }[mode];
-  return <dialog className="op-dialog" ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="dialog-heading"><div><span className="eyebrow">{row ? `${t(row.Problem_Type).toUpperCase()} · ${product?.name || row.Product_ID}` : t('EXCEPTION')}</span><h2>{title}</h2></div><Button variant="ghost" size="icon" onClick={close} aria-label={t('Close')}><X size={20}/></Button></div>
+  return <dialog className="op-dialog" ref={dialog} {...guard}>
+    <div className="dialog-heading"><div><span className="eyebrow">{row ? `${t(row.Problem_Type).toUpperCase()} · ${product?.name || row.Product_ID}` : t('EXCEPTION')}</span><h2>{title}</h2></div><Button variant="ghost" size="icon" onClick={requestClose} aria-label={t('Close')}><X size={20}/></Button></div>
     {mode === 'new' ? <div className="op-form"><ExceptionForm onDone={close}/></div> : <form className="op-form" onSubmit={submit}>
       {mode === 'update' && <div className="form-grid"><Field label={t('Responsible person')}><input name="owner" required maxLength={100} defaultValue={row?.Responsible_Person}/></Field><Field label={t('Fix by')}><input name="deadline" type="date" required defaultValue={row?.Deadline}/></Field></div>}
       {mode === 'resolve' && row?.Quarantine === 'yes' && <Field label={t('What happens to the {n} quarantined units?', { n: row.Quantity })}><select name="disposition" required defaultValue=""><option value="" disabled>{t('Choose…')}</option><option value="Release to stock">{t('Release to stock')}</option><option value="Remove from stock">{t('Remove from stock')}</option></select></Field>}

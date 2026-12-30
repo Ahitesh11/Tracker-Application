@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useDialogGuard } from '@/components/dialog-guard';
 import { CheckCircle2, ClipboardCheck, Download, Eye, Printer, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { useWorkspace } from '@/components/workspace-provider';
 import { useAuth } from '@/components/auth-provider';
@@ -41,6 +42,7 @@ function IssueCard({ row, onOpen }: { row: Row; onOpen: () => void }) {
 
 /** One receipt in full: the photos side by side, what the AI found, the history, and what to do about it. */
 function ReceiptDialog({ id, close }: { id: string; close: () => void }) {
+  const { guard, requestClose } = useDialogGuard(close);
   const rows = useReceipts(), { data, refresh, mutate, select, busy } = useWorkspace(), { can, enabled, user } = useAuth(), { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<'' | 'check' | 'exception'>(''), [auditing, setAuditing] = useState(false), [error, setError] = useState('');
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -50,8 +52,8 @@ function ReceiptDialog({ id, close }: { id: string; close: () => void }) {
   async function run() { setError(''); setAuditing(true); try { await request(`/workspace/drafts/${d.id}/audit`, { actor: enabled ? user?.name : '' }); await refresh(); } catch (e) { setError(e instanceof Error ? e.message : t('Audit failed.')); } finally { setAuditing(false); } }
   async function check(e: FormEvent<HTMLFormElement>) { e.preventDefault(); setError(''); try { await mutate(`/workspace/drafts/${d.id}/audit-review`, Object.fromEntries(new FormData(e.currentTarget))); setMode(''); } catch (err) { setError(err instanceof Error ? err.message : t('Request failed.')); } }
   const facts: [string, string][] = [['Document', d.document], ['Shipment / container', [d.shipment, d.container].filter(Boolean).join(' / ') || '—'], ['Received now', `${d.quantity} ${p?.unit || ''}`], ['Expected on the way', a ? String(a.expectedQuantity) : '—'], ['Still missing after this receipt', a ? String(a.shortfall) : '—'], ['Recorded by', `${d.createdBy || '—'} · ${displayDate(d.createdAt)}`]];
-  return <dialog className="op-dialog" style={{ width: 'min(980px, 96vw)' }} ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="dialog-heading"><div><span className="eyebrow">{t('AI AUDIT')}</span><h2>{p?.name || d.productId}</h2><small className="muted">{p ? `${p.pi} · ${p.customer}` : ''}</small></div><Button variant="ghost" size="icon" onClick={close} aria-label={t('Close')}><X size={20}/></Button></div>
+  return <dialog className="op-dialog" style={{ width: 'min(980px, 96vw)' }} ref={dialog} {...guard}>
+    <div className="dialog-heading"><div><span className="eyebrow">{t('AI AUDIT')}</span><h2>{p?.name || d.productId}</h2><small className="muted">{p ? `${p.pi} · ${p.customer}` : ''}</small></div><Button variant="ghost" size="icon" onClick={requestClose} aria-label={t('Close')}><X size={20}/></Button></div>
     <div className="op-form">
       <div className="inline-actions"><Badge tone={tone[row.verdict]}>{row.verdict}</Badge>{d.auditReview ? <Badge tone="green">{t('Checked')}</Badge> : row.open && <Badge tone="red">{t('Open')}</Badge>}</div>
       <dl className="facts">{facts.map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl>

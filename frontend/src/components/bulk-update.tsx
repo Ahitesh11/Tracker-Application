@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useDialogGuard } from '@/components/dialog-guard';
 import { CheckCircle2, X } from 'lucide-react';
 import { useWorkspace } from '@/components/workspace-provider';
 import { useAuth } from '@/components/auth-provider';
@@ -19,6 +20,7 @@ interface Outcome { updated: number; skipped: { id: string; name: string; error:
 
 /** One update applied to every selected product. Products that cannot take it are skipped and listed with the reason. */
 export function BulkUpdate({ products, close }: { products: Product[]; close: () => void }) {
+  const { guard, requestClose } = useDialogGuard(close);
   const { refresh, data } = useWorkspace(), { can } = useAuth(), { t } = useI18n(), dialog = useRef<HTMLDialogElement>(null);
   const allowed = actions.filter(([, permission]) => can(permission)), [picked, setAction] = useState('');
   // Only the updates that at least one selected product can still take; a step that is already done is not offered.
@@ -39,8 +41,8 @@ export function BulkUpdate({ products, close }: { products: Product[]; close: ()
       setOutcome(result.bulk); await refresh();
     } catch (e) { setError(e instanceof Error ? e.message : t('Unable to update.')); } finally { setBusy(false); }
   }
-  return <dialog className="op-dialog" ref={dialog} onCancel={close} onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="dialog-heading"><div><span className="eyebrow">{t('BULK UPDATE')}</span><h2>{t('Update {n} products at once', { n: products.length })}</h2></div><Button variant="ghost" size="icon" onClick={close} aria-label={t('Close bulk update')}><X size={20}/></Button></div>
+  return <dialog className="op-dialog" ref={dialog} {...guard}>
+    <div className="dialog-heading"><div><span className="eyebrow">{t('BULK UPDATE')}</span><h2>{t('Update {n} products at once', { n: products.length })}</h2></div><Button variant="ghost" size="icon" onClick={requestClose} aria-label={t('Close bulk update')}><X size={20}/></Button></div>
     {outcome ? <div className="op-form">
       <div className="success-banner" role="status"><CheckCircle2 size={16}/> {t('{n} products updated.', { n: outcome.updated })}</div>
       {outcome.skipped.length > 0 && <><p className="muted">{t('{n} products were skipped because the update is not allowed for them:', { n: outcome.skipped.length })}</p>
